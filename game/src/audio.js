@@ -85,11 +85,34 @@ export function updateThrustRoar(level) {
       roarOsc.start();
     }
     const t = ctx.currentTime;
-    roarGain.gain.setTargetAtTime(level * 0.11, t, 0.08);
-    roarOsc.frequency.setTargetAtTime(55 + level * 60, t, 0.1);
+    // C 线：轰鸣带一点呼吸感——音量每秒起伏约两次、音高轻颤，满推
+    // 时听得出引擎在喘，而不是一条平直的锯齿波。
+    const wob = Math.sin(t * 11) * 0.06;
+    roarGain.gain.setTargetAtTime(level * 0.11 * (1 + wob), t, 0.08);
+    roarOsc.frequency.setTargetAtTime(55 + level * 60 + Math.sin(t * 7) * 4 * level, t, 0.1);
     roarFilter.frequency.setTargetAtTime(280 + level * 500, t, 0.1);
   } catch (err) {
     // Sound is garnish; a failure must never break the game.
+  }
+}
+
+// C 线：海盗逼近——两声不协和低鸣（185/196 Hz 方波），比风暴警笛更凶。
+export function playPirateAlarm() {
+  playTone(185, 0.22, 'square', 0.22, 140);
+  window.setTimeout(() => playTone(196, 0.22, 'square', 0.22, 140), 260);
+}
+
+// C 线：求救信号——三声上行清脆短哨，像远处有人在敲门。
+export function playDistressBeep() {
+  [880, 1108, 1318].forEach((freq, i) => {
+    window.setTimeout(() => playTone(freq, 0.12, 'sine', 0.32), i * 150);
+  });
+}
+
+// C 线：辐射带进入——盖革计数器式的六声短促咔哒，提醒船体在掉。
+export function playRadiationWarn() {
+  for (let i = 0; i < 6; i++) {
+    window.setTimeout(() => playTone(1900, 0.03, 'square', 0.14), i * 70);
   }
 }
 
