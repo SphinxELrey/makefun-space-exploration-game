@@ -1,5 +1,9 @@
 # 星图测绘员 · Starlight Cartographer
 
+[![make.fun · best-space-exploration-game-20261204-1200](https://make.fun/badge/best-space-exploration-game-20261204-1200.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
+[![rank](https://make.fun/badge/best-space-exploration-game-20261204-1200/SphinxELrey/makefun-space-exploration-game/rank.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
+[![reward](https://make.fun/badge/best-space-exploration-game-20261204-1200/SphinxELrey/makefun-space-exploration-game/reward.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
+
 一艘小飞船，一张未测绘的星图，和一箱永远不够用的燃料。
 
 你是「测绘者号」的领航员，奉命测绘曙光站之外的未知星域。驾驶飞船穿过小行星带，扫描每一颗行星，采集稀有矿物，把发现带回母港结算。越远的地方奖励越好——但燃料只够你算好回程的油。
