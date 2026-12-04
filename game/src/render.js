@@ -4,6 +4,9 @@
 import { WORLD } from './state.js';
 import { mulberry32 } from './rng.js';
 import { planetTexture, shipTexture, drawNebulaBackdrop, drawTexturedPlanet, drawRingedPlanet, drawShipSprite } from './assets.js';
+import { RADIATION_INNER, RADIATION_OUTER } from './hazard.js';
+import { stormActive, stormWarning } from './events.js';
+import { contractTargetBody } from './contracts.js';
 
 export function worldToScreen(state, wx, wy) {
   return { x: wx - state.camera.x + WORLD.width / 2, y: wy - state.camera.y + WORLD.height / 2 };
@@ -12,17 +15,140 @@ export function worldToScreen(state, wx, wy) {
 export function drawScene(ctx, state, now) {
   drawBackground(ctx, state, now);
   drawNebulae(ctx, state);
+  drawRadiationZone(ctx, state, now);
   drawOutposts(ctx, state);
   drawStation(ctx, state, now);
   drawPlanets(ctx, state, now);
   drawAsteroidBelt(ctx, state, now);
+  drawDistressBeacon(ctx, state, now);
+  drawPirateShip(ctx, state, now);
   drawTargetLine(ctx, state);
+  drawContractMarker(ctx, state, now);
   drawWaypoint(ctx, state);
   drawShipTrail(ctx, state);
   drawShip(ctx, state, now);
   drawScanRing(ctx, state, now);
   drawParticles(ctx, state);
+  drawStormTint(ctx, state, now);
   drawFlashes(ctx, state, now);
+}
+
+// Radiation belt: a violet-red annulus around the station, 3600–4500 out.
+// The outer planets sit inside it — the ring is the price tag on their loot.
+function drawRadiationZone(ctx, state, now) {
+  const c = worldToScreen(state, 0, 0);
+  const pulse = 0.05 + 0.02 * Math.sin(now * 1.4);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, RADIATION_OUTER, 0, Math.PI * 2);
+  ctx.arc(c.x, c.y, RADIATION_INNER, 0, Math.PI * 2, true);
+  ctx.fillStyle = `rgba(190, 90, 255, ${pulse})`;
+  ctx.fill('evenodd');
+  ctx.setLineDash([10, 14]);
+  ctx.lineDashOffset = -now * 12;
+  ctx.strokeStyle = 'rgba(220, 130, 255, 0.5)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(c.x, c.y, RADIATION_OUTER, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(c.x, c.y, RADIATION_INNER, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  // Label rides the outer edge where the camera can see it.
+  const labelAngle = -0.9;
+  const lx = c.x + Math.cos(labelAngle) * (RADIATION_OUTER - 30);
+  const ly = c.y + Math.sin(labelAngle) * (RADIATION_OUTER - 30);
+  if (lx > 0 && lx < WORLD.width && ly > 40 && ly < WORLD.height - 20) {
+    ctx.font = 'bold 13px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(220, 160, 255, 0.85)';
+    ctx.fillText('☢ 辐射带 · 收益 +50% · 船体 -1.2/秒', lx, ly);
+  }
+  ctx.restore();
+}
+
+// Distress beacon: a pulsing cyan cross with an SOS ring.
+function drawDistressBeacon(ctx, state, now) {
+  if (!state.beacon) return;
+  const s = worldToScreen(state, state.beacon.x, state.beacon.y);
+  if (s.x < -80 || s.x > WORLD.width + 80 || s.y < -80 || s.y > WORLD.height + 80) return;
+  const pulse = 1 + 0.25 * Math.sin(now * 4);
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 60 * pulse);
+  g.addColorStop(0, 'rgba(80, 230, 200, 0.5)');
+  g.addColorStop(1, 'rgba(80, 230, 200, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0, 0, 60 * pulse, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#50e6c8';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(0, 0, 22 * pulse, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-12, 0); ctx.lineTo(12, 0);
+  ctx.moveTo(0, -12); ctx.lineTo(0, 12);
+  ctx.stroke();
+  ctx.restore();
+  ctx.font = 'bold 13px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#50e6c8';
+  ctx.fillText('🆘 求救信号 · 靠近按 E 救援', s.x, s.y + 44);
+}
+
+// Pirate ship: a jagged red raider that chases the player.
+function drawPirateShip(ctx, state, now) {
+  if (!state.pirate) return;
+  const s = worldToScreen(state, state.pirate.x, state.pirate.y);
+  if (s.x < -80 || s.x > WORLD.width + 80 || s.y < -80 || s.y > WORLD.height + 80) return;
+  const angle = Math.atan2(state.pirate.vy, state.pirate.vx);
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.rotate(angle + Math.PI / 2);
+  ctx.fillStyle = '#c22a2a';
+  ctx.beginPath();
+  ctx.moveTo(0, -20);
+  ctx.lineTo(8, 4);
+  ctx.lineTo(18, 14);
+  ctx.lineTo(6, 10);
+  ctx.lineTo(0, 14);
+  ctx.lineTo(-6, 10);
+  ctx.lineTo(-18, 14);
+  ctx.lineTo(-8, 4);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ff5a4a';
+  ctx.beginPath(); ctx.arc(0, -6, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1a0505';
+  ctx.fillRect(-2, -8, 4, 4);
+  ctx.restore();
+  // Threat ring.
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 90, 74, 0.6)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([5, 6]);
+  ctx.beginPath(); ctx.arc(s.x, s.y, 30 + 3 * Math.sin(now * 5), 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.font = 'bold 12px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ff7a6b';
+  ctx.fillText('☠ 海盗船', s.x, s.y + 46);
+  ctx.restore();
+}
+
+// Contract target: a gold dashed ring on the planet the contract points at.
+function drawContractMarker(ctx, state, now) {
+  const body = contractTargetBody(state);
+  if (!body) return;
+  const s = worldToScreen(state, body.x, body.y);
+  if (s.x < -120 || s.x > WORLD.width + 120 || s.y < -120 || s.y > WORLD.height + 120) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 209, 102, 0.9)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([7, 7]);
+  ctx.lineDashOffset = -now * 20;
+  ctx.beginPath(); ctx.arc(s.x, s.y, body.radius + 16, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.font = 'bold 12px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText('★ 合同目标', s.x, s.y - body.radius - 24);
+  ctx.restore();
 }
 
 function drawBackground(ctx, state, now) {
@@ -386,6 +512,15 @@ function drawShip(ctx, state, now) {
     ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.stroke();
   }
+  // Charged shield: a cyan ring around the hull.
+  if (state.upgrades.shield && state.shieldCharge > 0) {
+    ctx.strokeStyle = `rgba(80, 200, 255, ${0.55 + 0.25 * Math.sin(now * 3)})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 5]);
+    ctx.lineDashOffset = -now * 16;
+    ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
   ctx.rotate(ship.angle + Math.PI / 2);
   // Engine flame when thrusting.
   if (ship.thrusting) {
@@ -504,6 +639,19 @@ function drawParticles(ctx, state) {
   }
   ctx.globalAlpha = 1;
   ctx.restore();
+}
+
+function drawStormTint(ctx, state, now) {
+  if (stormActive(state)) {
+    const flicker = 0.10 + 0.03 * Math.sin(now * 7);
+    ctx.fillStyle = `rgba(255, 110, 40, ${flicker})`;
+    ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+    ctx.fillStyle = 'rgba(255, 110, 40, 0.05)';
+    ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+  } else if (stormWarning(state)) {
+    ctx.fillStyle = 'rgba(255, 180, 60, 0.05)';
+    ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+  }
 }
 
 function drawFlashes(ctx, state, now) {
