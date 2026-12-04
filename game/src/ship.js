@@ -4,14 +4,40 @@
 import { WORLD } from './state.js';
 import { distanceBetween } from './starmap.js';
 import { logWarning, logInfo, logEvent } from './log.js';
-import { playThrustHum, playAlarm, playDockChime } from './audio.js';
+import { playThrustHum, playAlarm, playDockChime, playHitThud } from './audio.js';
 import { tryBlockHit, rechargeShield } from './upgrades.js';
 import { onDockStationForContract } from './contracts.js';
+
+// v4 手感：撞击、采集、扫描、合同完成时按力度震屏。
+// mag 是像素峰值，持续 0.3 秒后衰减；大撞压过小震，不互相顶掉。
+export function addShake(state, mag) {
+  if (mag <= 0) return;
+  state.shakeMag = Math.max(state.shakeMag, mag);
+  state.shakeUntil = state.time + 0.3;
+}
+
+// 以 (x, y) 为中心炸开一圈彩色粒子：撞击、采集、合同完成共用。
+export function spawnBurst(state, x, y, color, count, speed) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const v = (speed || 120) * (0.4 + Math.random() * 0.8);
+    state.particles.push({
+      x, y,
+      vx: Math.cos(a) * v,
+      vy: Math.sin(a) * v,
+      life: 0.5 + Math.random() * 0.4,
+      decay: 1.6,
+      size: 2 + Math.random() * 3,
+      color,
+    });
+  }
+}
 
 export function applyThrustInput(state, keys, dt) {
   const ship = state.ship;
   if (state.mode !== 'play' || state.paused || ship.drifting) {
     ship.thrusting = false;
+    ship.thrustRamp = 0;
     return;
   }
   let dx = 0;
@@ -22,16 +48,23 @@ export function applyThrustInput(state, keys, dt) {
   if (keys.has('arrowright') || keys.has('d')) dx += 1;
   if (dx === 0 && dy === 0) {
     ship.thrusting = false;
+    ship.thrustRamp = 0;
     return;
   }
   if (ship.fuel <= 0) {
     ship.thrusting = false;
+    ship.thrustRamp = 0;
     return;
   }
   const len = Math.hypot(dx, dy);
   dx /= len; dy /= len;
-  ship.vx += dx * WORLD.thrustAccel * dt;
-  ship.vy += dy * WORLD.thrustAccel * dt;
+  // v4 推进曲线：起步 0.7 秒内推力从 1.55 倍滑向 1 倍——点火瞬间有
+  // 推背感，持续推则回到稳态极速；松键后 thrustRamp 立即归零，下次
+  // 点火重新有推背感。
+  ship.thrustRamp = Math.min(1, ship.thrustRamp + dt / 0.7);
+  const kick = 1.55 - 0.55 * ship.thrustRamp;
+  ship.vx += dx * WORLD.thrustAccel * kick * dt;
+  ship.vy += dy * WORLD.thrustAccel * kick * dt;
   ship.angle = Math.atan2(dy, dx);
   // Solar storm doubles the burn: every push costs twice the fuel.
   const stormBurn = state.event && state.event.kind === 'storm' && state.event.phase === 'active';
@@ -50,13 +83,26 @@ export function updateShipPhysics(state, dt) {
     ship.vx = (ship.vx / speed) * WORLD.maxSpeed;
     ship.vy = (ship.vy / speed) * WORLD.maxSpeed;
   }
-  const dragFactor = Math.max(0, 1 - WORLD.drag * dt);
+  // v4 滑行阻尼：推着走时阻力小（0.12），松键后阻力 0.85——滑行
+  // 两秒多停稳，既不断飘，也不像撞墙一样急停。
+  const drag = ship.thrusting ? WORLD.drag : WORLD.coastDrag;
+  const dragFactor = Math.max(0, 1 - drag * dt);
   ship.vx *= dragFactor;
   ship.vy *= dragFactor;
   ship.x += ship.vx * dt;
   ship.y += ship.vy * dt;
   const newSpeed = Math.hypot(ship.vx, ship.vy);
   state.distanceFlown += newSpeed * dt;
+
+  // v4 推进强度：点火 0.15 秒内冲到 1，松键 0.25 秒内落回 0。
+  // 尾焰长度、轰鸣音量、视差速度线都跟这个数走。
+  const target = ship.thrusting ? 1 : 0;
+  const rate = target > state.thrustLevel ? 6.5 : 4;
+  state.thrustLevel += (target - state.thrustLevel) * Math.min(1, rate * dt);
+  if (Math.abs(state.thrustLevel - target) < 0.01) state.thrustLevel = target;
+
+  // 震动衰减：0.3 秒内从峰值滑回 0。
+  if (state.time >= state.shakeUntil) state.shakeMag = 0;
 
   // Fade the trail.
   state.trail.push({ x: ship.x, y: ship.y, life: 1 });
@@ -94,7 +140,9 @@ function spawnThrustParticles(state, dx, dy) {
   // Exhaust plume: a white-hot core, orange mid-flame and a fading teal
   // edge, sprayed backwards along the thrust axis with a little spread.
   const palette = ['#fff6c8', '#ffd166', '#ff8c2e', '#ff5a2e', '#7fd4ff'];
-  for (let i = 0; i < 4; i++) {
+  // v4：尾焰粒子数跟推进强度走，满推 7 颗/帧，轻推 3 颗。
+  const count = 3 + Math.round((state.thrustLevel || 0) * 4);
+  for (let i = 0; i < count; i++) {
     const spread = (Math.random() - 0.5) * 10;
     const back = 6 + Math.random() * 14;
     state.particles.push({
@@ -123,9 +171,16 @@ export function checkAsteroidCollisions(state) {
         const ny = (ship.y - rock.y) / (d || 1);
         ship.vx = nx * 160;
         ship.vy = ny * 160;
+        addShake(state, 5);
+        spawnBurst(state, ship.x, ship.y, '#7fd4ff', 14, 150);
+        playHitThud(0.6);
         logWarning(state, '能量护盾挡下了小行星！护盾需要回站充能');
         return;
       }
+      // v4 分级打击感：撞击速度越快震得越重（轻擦 4 px，重撞 11 px），
+      // 再加一圈火花爆点和一声闷响；船体受损同时红闪。
+      const impactSpeed = Math.hypot(ship.vx, ship.vy);
+      const heavy = impactSpeed > 200;
       ship.hull = Math.max(0, ship.hull - 9);
       ship.invulnerableUntil = state.time + 1.2;
       // Bounce off the rock.
@@ -133,6 +188,9 @@ export function checkAsteroidCollisions(state) {
       const ny = (ship.y - rock.y) / (d || 1);
       ship.vx = nx * 160;
       ship.vy = ny * 160;
+      addShake(state, heavy ? 11 : 4);
+      spawnBurst(state, ship.x, ship.y, '#ffb347', heavy ? 22 : 10, heavy ? 220 : 130);
+      playHitThud(heavy ? 1 : 0.5);
       state.flashes.push({ until: state.time + 0.35, color: '255, 70, 60' });
       logWarning(state, `撞上小行星！船体 -9（剩余 ${Math.round(ship.hull)}）`);
       playAlarm();
