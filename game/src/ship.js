@@ -84,18 +84,23 @@ export function updateShipPhysics(state, dt) {
 
 function spawnThrustParticles(state, dx, dy) {
   const ship = state.ship;
-  const backX = ship.x - Math.cos(ship.angle) * 18;
-  const backY = ship.y - Math.sin(ship.angle) * 18;
-  for (let i = 0; i < 2; i++) {
+  const backX = ship.x - Math.cos(ship.angle) * 16;
+  const backY = ship.y - Math.sin(ship.angle) * 16;
+  // Exhaust plume: a white-hot core, orange mid-flame and a fading teal
+  // edge, sprayed backwards along the thrust axis with a little spread.
+  const palette = ['#fff6c8', '#ffd166', '#ff8c2e', '#ff5a2e', '#7fd4ff'];
+  for (let i = 0; i < 4; i++) {
+    const spread = (Math.random() - 0.5) * 10;
+    const back = 6 + Math.random() * 14;
     state.particles.push({
-      x: backX + (Math.random() - 0.5) * 6,
-      y: backY + (Math.random() - 0.5) * 6,
-      vx: -dx * 120 + (Math.random() - 0.5) * 40,
-      vy: -dy * 120 + (Math.random() - 0.5) * 40,
-      life: 0.5 + Math.random() * 0.3,
-      decay: 1.6,
-      size: 2 + Math.random() * 2.5,
-      color: Math.random() < 0.5 ? '#ffb347' : '#7fd4ff',
+      x: backX - dx * back - dy * spread + (Math.random() - 0.5) * 4,
+      y: backY - dy * back + dx * spread + (Math.random() - 0.5) * 4,
+      vx: -dx * (90 + Math.random() * 90) + (Math.random() - 0.5) * 30,
+      vy: -dy * (90 + Math.random() * 90) + (Math.random() - 0.5) * 30,
+      life: 0.45 + Math.random() * 0.35,
+      decay: 1.8,
+      size: 1.5 + Math.random() * 3.5,
+      color: palette[Math.floor(Math.random() * palette.length)],
     });
   }
 }
