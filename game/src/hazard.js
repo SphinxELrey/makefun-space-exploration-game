@@ -6,7 +6,7 @@
 
 import { distanceBetween } from './starmap.js';
 import { logWarning, logEvent } from './log.js';
-import { endExpedition } from './ship.js';
+import { endExpedition, addShake } from './ship.js';
 
 export const RADIATION_INNER = 3600;
 export const RADIATION_OUTER = 4500;
@@ -42,6 +42,8 @@ export function updateHazard(state, dt) {
     state.ship.hull = Math.max(0, state.ship.hull - RADIATION_HULL_PER_SECOND * dt);
     if (Math.random() < dt * 0.5) {
       state.flashes.push({ until: state.time + 0.2, color: '190, 120, 255' });
+      // v4 辐射灼伤：紫闪同时轻震一下，提醒船体在掉。
+      addShake(state, 2);
     }
     if (state.ship.hull <= 0) {
       endExpedition(state, 'hull', '辐射带中船体损毁');
