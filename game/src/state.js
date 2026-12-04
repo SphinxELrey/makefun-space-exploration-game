@@ -64,6 +64,7 @@ export function createInitialState() {
     scan: null,        // active scan {planetId, startedAt, duration}
     collect: null,     // active collection {planetId, startedAt, duration}
     dockedAt: null,    // 'station' | outpost id while docked
+    shopOpen: false,   // v7 — 触屏商店面板开关（桌面端商店停靠即现，不用它）
     log: [],           // discovery log entries {day, kind, text}
     banner: null,      // big discovery banner {text, sub, until}
     toast: null,       // small hint line {text, until}
