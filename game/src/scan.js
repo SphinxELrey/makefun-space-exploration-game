@@ -1,0 +1,173 @@
+// scan.js — scanning and collecting: the moment a place answers back.
+// Press E near a body to scan it; press E again to land and collect its
+// resource. A scan costs fuel, so every scan is a small bet.
+
+import { WORLD } from './state.js';
+import { distanceBetween, findBodyById } from './starmap.js';
+import { logDiscovery, logResourceCollected, logWarning, logEvent, logBanked } from './log.js';
+import { playScanPing, playDiscoveryChime, playCollectClink } from './audio.js';
+import { bankCargoAtStation, endExpedition } from './ship.js';
+
+export function nearestBodyInRange(state, range) {
+  let best = null;
+  let bestDist = range;
+  for (const body of [...state.chart.planets, state.chart.anomaly]) {
+    const d = distanceBetween(state.ship.x, state.ship.y, body.x, body.y) - body.radius;
+    if (d < bestDist) {
+      bestDist = d;
+      best = body;
+    }
+  }
+  return best;
+}
+
+export function startScan(state) {
+  if (state.mode !== 'play' || state.paused) return false;
+  if (state.scan || state.collect) return false;
+  const body = nearestBodyInRange(state, WORLD.scanRange);
+  if (!body) {
+    state.toast = { text: '附近没有可扫描的天体，靠近行星再按 E', until: state.time + 2 };
+    return false;
+  }
+  if (body.scanned && !body.collected) {
+    return startCollect(state, body);
+  }
+  if (body.scanned && body.collected) {
+    state.toast = { text: `${body.name} 已采集完毕`, until: state.time + 2 };
+    return false;
+  }
+  if (state.ship.fuel < WORLD.scanFuelCost) {
+    state.toast = { text: '燃料不足，无法扫描', until: state.time + 2 };
+    return false;
+  }
+  state.ship.fuel -= WORLD.scanFuelCost;
+  state.scan = { planetId: body.id, startedAt: state.time, duration: 1.4 };
+  playScanPing();
+  return true;
+}
+
+export function startCollect(state, body) {
+  if (state.ship.fuel < 2) {
+    state.toast = { text: '燃料不足，无法登陆采集', until: state.time + 2 };
+    return false;
+  }
+  state.collect = { planetId: body.id, startedAt: state.time, duration: 1.1 };
+  playCollectClink();
+  return true;
+}
+
+export function updateScanAndCollect(state) {
+  if (state.scan) {
+    const body = findBodyById(state.chart, state.scan.planetId);
+    if (state.time - state.scan.startedAt >= state.scan.duration) {
+      state.scan = null;
+      if (body) completeScan(state, body);
+    }
+  }
+  if (state.collect) {
+    const body = findBodyById(state.chart, state.collect.planetId);
+    if (state.time - state.collect.startedAt >= state.collect.duration) {
+      state.collect = null;
+      if (body) completeCollect(state, body);
+    }
+  }
+}
+
+function completeScan(state, body) {
+  body.scanned = true;
+  state.discoveries += 1;
+  state.planetsScanned += 1;
+  state.scansDone += 1;
+  const discoveryPoints = 40 + body.tier * 60;
+  state.score += discoveryPoints;
+  const flavor = discoveryFlavor(body);
+  logDiscovery(state, `${body.name}（${body.sub}）`, `+${discoveryPoints} 分`);
+  logEvent(state, flavor);
+  state.banner = {
+    text: `★ 发现：${body.name}`,
+    sub: `${body.sub} · ${body.resource} · +${discoveryPoints} 分`,
+    createdAt: state.time,
+    until: state.time + 3.2,
+  };
+  spawnScanMotes(state, body);
+  playDiscoveryChime();
+}
+
+function completeCollect(state, body) {
+  body.collected = true;
+  state.cargoValue += body.value;
+  state.cargoUnits += 1;
+  logResourceCollected(state, body.resource, body.value);
+  state.toast = { text: `已采集 ${body.resource}（${body.value} 分），返航曙光站结算`, until: state.time + 3 };
+  playCollectClink();
+}
+
+function discoveryFlavor(body) {
+  const lines = {
+    moss: '苔原之下有孢子发光，像一片会呼吸的地毯。',
+    dunes: '沙丘里埋着琥珀沙晶，风一吹就叮当作响。',
+    ocean: '镜面般的海水下，藻油缓缓聚成金色暗流。',
+    ringed: '环带由亿万冰粒组成，阳光穿过时像碎钻。',
+    lava: '熔岩河在裂谷里流动，铱矿在河床上结晶。',
+    ice: '冰原深处传来空洞的回响，霜晶在裂缝中生长。',
+    hive: '蜂窝岩洞纵横交错，钛矿嵌在每一面墙上。',
+    crystal: '水晶林以同一频率振动，仿佛在互相交谈。',
+    ruins: '先民方碑上刻着星图——比我们的星图更完整。',
+    glow: '整片菌毯同时亮起，像星球在对你眨眼。',
+    ember: '余烬核心仍在发热，灰烬下藏着未燃尽的能量。',
+    anomaly: '信号在重复一段素数序列——有人在等回答。',
+  };
+  return lines[body.kind] || '这里有些东西值得记录下来。';
+}
+
+function spawnScanMotes(state, body) {
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2;
+    state.particles.push({
+      x: body.x + Math.cos(a) * body.radius,
+      y: body.y + Math.sin(a) * body.radius,
+      vx: Math.cos(a) * 60,
+      vy: Math.sin(a) * 60,
+      life: 0.9,
+      decay: 1.1,
+      size: 2.5,
+      color: '#8ef2c8',
+    });
+  }
+}
+
+// E near the station banks cargo and, with R, ends the expedition.
+export function tryBankAndReturn(state) {
+  if (state.dockedAt !== 'station') {
+    state.toast = { text: '需停靠曙光站才能结算返航', until: state.time + 2 };
+    return false;
+  }
+  const banked = bankCargoAtStation(state);
+  if (banked > 0) logBanked(state, banked);
+  endExpedition(state, 'returned', '返航曙光站，远征完成');
+  return true;
+}
+
+export function scanProgress(state) {
+  if (!state.scan) return 0;
+  return Math.min(1, (state.time - state.scan.startedAt) / state.scan.duration);
+}
+
+export function collectProgress(state) {
+  if (!state.collect) return 0;
+  return Math.min(1, (state.time - state.collect.startedAt) / state.collect.duration);
+}
+
+export function nearestUnscannedHint(state) {
+  let best = null;
+  let bestDist = Infinity;
+  for (const body of [...state.chart.planets, state.chart.anomaly]) {
+    if (body.scanned) continue;
+    const d = distanceBetween(state.ship.x, state.ship.y, body.x, body.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = body;
+    }
+  }
+  return best ? { body: best, dist: Math.round(bestDist) } : null;
+}
