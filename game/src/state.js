@@ -1,0 +1,85 @@
+// state.js — the whole game state in one place: ship, chart, log, score.
+// Nothing here draws or listens; it only holds numbers and lists.
+
+export const WORLD = {
+  width: 1280,
+  height: 720,
+  mapRadius: 5200,
+  fuelMax: 100,
+  hullMax: 100,
+  thrustAccel: 150,
+  maxSpeed: 330,
+  drag: 0.12,
+  thrustFuelPerSecond: 5.5,
+  scanFuelCost: 3,
+  scanRange: 190,
+  collectRange: 170,
+  dockRange: 150,
+  daySeconds: 20,
+  missionDays: 30,
+  stationRefuelRate: 30,
+  outpostRefuelCost: 120,
+};
+
+export const FUEL_BANDS = { low: 25, critical: 12 };
+
+export function createInitialState() {
+  return {
+    mode: 'play', // play | summary | gameover
+    paused: false,
+    muted: false,
+    showHelp: true,
+    seed: 20261204,
+    time: 0,
+    day: 1,
+    dayClock: 0,
+    score: 0,          // banked score, safe at the station
+    cargoValue: 0,     // unbanked resources aboard
+    cargoUnits: 0,
+    discoveries: 0,
+    planetsScanned: 0,
+    planetsTotal: 0,
+    distanceFlown: 0,
+    scansDone: 0,
+    ship: {
+      x: 150, y: 60, vx: 0, vy: 0, angle: -Math.PI / 2,
+      fuel: WORLD.fuelMax, hull: WORLD.hullMax,
+      thrusting: false, thrustDir: 0,
+      invulnerableUntil: 0, drifting: false, driftClock: 0,
+    },
+    camera: { x: 0, y: 0 },
+    chart: null,       // built by starmap.js: planets, station, outposts, belt, nebulae, stars
+    target: null,      // planet id the pilot clicked
+    waypoint: null,    // {x, y} clicked empty space
+    scan: null,        // active scan {planetId, startedAt, duration}
+    collect: null,     // active collection {planetId, startedAt, duration}
+    dockedAt: null,    // 'station' | outpost id while docked
+    log: [],           // discovery log entries {day, kind, text}
+    banner: null,      // big discovery banner {text, sub, until}
+    toast: null,       // small hint line {text, until}
+    particles: [],     // thrust sparks and scan motes
+    trail: [],         // fading ship trail points
+    flashes: [],       // damage / event flashes {until, color}
+    summary: null,     // filled when the expedition ends {reason, ...}
+    gameOverReason: '',
+    shotMode: 0,       // 0 = normal play, 1..4 = frozen screenshot scene
+  };
+}
+
+export function addLogEntry(state, kind, text) {
+  state.log.push({ day: state.day, kind, text });
+  if (state.log.length > 60) state.log.splice(0, state.log.length - 60);
+}
+
+export function addScore(state, points, why) {
+  state.score += points;
+  if (why) addLogEntry(state, 'score', `+${points} 分 · ${why}`);
+}
+
+export function fuelPercent(state) {
+  return Math.max(0, state.ship.fuel) / WORLD.fuelMax;
+}
+
+export function hullPercent(state) {
+  return Math.max(0, state.ship.hull) / WORLD.hullMax;
+}
