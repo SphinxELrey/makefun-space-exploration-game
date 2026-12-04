@@ -100,8 +100,10 @@ function setupCoverScene(state) {
 }
 
 function setupCruiseScene(state) {
-  // Mid-flight, v3: a pirate is chasing, a delivery contract is active, and
-  // the ship already carries the scanner + shield upgrades.
+  // v7：2 号改成停靠曙光站的补给镜头——合同已开出，触屏的「合同」
+  // 「商店」按钮同框，讲的是“回站整备再出发”。商店面板收着（点了
+  // 「商店」才开，三个购买钮由探针实测覆盖），这样框里每句提示指
+  // 的按钮都看得见；海盗追击的镜头让位给这张。
   state.mode = 'play';
   state.day = 11;
   state.score = 2310;
@@ -111,11 +113,14 @@ function setupCruiseScene(state) {
   state.planetsScanned = 6;
   state.scansDone = 6;
   state.distanceFlown = 118000;
-  state.ship.fuel = 54;
+  state.ship.fuel = 96;
   state.ship.hull = 88;
-  state.upgrades = { tank: false, scanner: true, shield: true };
-  state.shieldCharge = 1;
-  state.contracts.active = {
+  state.upgrades = { tank: false, scanner: false, shield: false };
+  state.shieldCharge = 0;
+  state.contracts.completed = 1;
+  state.contracts.earned = 330;
+  state.contracts.active = null;
+  state.contracts.offered = {
     kind: 'delivery',
     title: '运送补给 → 霜镜',
     detail: '把补给箱送到霜镜（冰原星），靠近后按 E 交货',
@@ -125,41 +130,30 @@ function setupCruiseScene(state) {
     done: 0,
     reward: 330,
   };
-  state.contracts.offered = null;
-  const lava = findBodyById(state.chart, 'p4');
-  state.pirate = { x: lava.x - 170, y: lava.y - 30, vx: 210, vy: 90, hitAt: -10 };
-  state.event = { kind: 'pirate', phase: 'active', startedAt: SHOT_TIME - 6, until: SHOT_TIME + 6 };
+  state.dockedAt = 'station';
+  state.shopOpen = false;
   markScanned(state, 'p0', true);
   markScanned(state, 'p1', true);
   markScanned(state, 'p2', true);
   markScanned(state, 'p3', true);
   markScanned(state, 'p4', true);
   markScanned(state, 'p5', false);
-  placeShip(state, lava.x - 260, lava.y - 140, 0.45, 190, 110, true);
-  // v4 手感可见：满推（尾焰最长、速度线拉满）+ 刚撞完的余震。
-  state.thrustLevel = 1;
-  state.ship.thrustRamp = 1;
-  state.shakeMag = 5;
-  state.shakeUntil = SHOT_TIME + 0.3;
-  placeTrail(state, lava.x - 620, lava.y - 330, lava.x - 260, lava.y - 140, 40);
-  state.camera.x = lava.x - 120;
-  state.camera.y = lava.y - 60;
-  state.target = 'p5';
-  state.scan = { planetId: 'p4', startedAt: SHOT_TIME - 0.8, duration: 1.4 };
+  // 停靠在站心旁：船在屏中偏左，左边的合同面板与下方的触屏按钮
+  // 都不挡船。镜头右移 150——原来青苔的行星标签正压在方向键与
+  // 商店面板底边上，移开后标签落在左下空处。
+  placeShip(state, 60, 40, -Math.PI / 2, 0, 0, false);
+  state.camera.x = 150;
+  state.camera.y = 0;
+  state.target = null;
   seedLog(state, [
     [6, 'discovery', '发现 铜环（环带巨行星） · +160 分'],
     [7, 'resource', '采集 环带冰矿 · +260 分待结算'],
     [8, 'warning', '撞上小行星！船体 -9（剩余 88）'],
     [9, 'discovery', '发现 熔炉（火山星） · +160 分'],
-    [10, 'event', '接下合同：运送补给 → 霜镜（奖励 330 分）'],
-    [11, 'warning', '海盗船从陨石后杀出，正在追击测绘者号！'],
+    [10, 'event', '返航曙光站补给，燃料与船体恢复中'],
+    [11, 'info', '曙光站开出新合同：运送补给 → 霜镜'],
   ]);
-  state.banner = {
-    text: '☠ 海盗伏击！',
-    sub: '海盗船正在追击，撑过 12 秒或躲回曙光站——被撞会丢货损船体',
-    createdAt: SHOT_TIME - 1.2,
-    until: SHOT_TIME + 3.4,
-  };
+  state.banner = null;
   state.toast = null;
 }
 
