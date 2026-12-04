@@ -11,13 +11,31 @@ import { UPGRADES, ownedUpgradeNames } from './upgrades.js';
 import { eventCountdown, pirateDistance, stormWarning } from './events.js';
 import { RADIATION_INNER, RADIATION_OUTER } from './hazard.js';
 import { drawTouchControls, drawEndRestartButton, touchActive } from './touch.js';
+import { playPirateAlarm, playDistressBeep, playRadiationWarn } from './audio.js';
 
 const PANEL = 'rgba(6, 12, 30, 0.78)';
 const PANEL_EDGE = 'rgba(120, 160, 255, 0.35)';
 const TEXT = '#e8efff';
 const MUTED = 'rgba(170, 190, 230, 0.85)';
 
+// C 线：事件/辐射音效的边沿触发——drawHud 每帧跑，只在事件种类或
+// 阶段刚变、刚进辐射带的那一帧响一次，绝不每帧重响。
+let lastEventKey = '';
+let lastInRadiation = false;
+function playTransitionSounds(state) {
+  if (state.mode !== 'play') return;
+  const key = state.event ? `${state.event.kind}:${state.event.phase}` : '';
+  if (key !== lastEventKey) {
+    if (key === 'pirate:active') playPirateAlarm();
+    else if (key === 'distress:active') playDistressBeep();
+    lastEventKey = key;
+  }
+  if (state.inRadiation && !lastInRadiation) playRadiationWarn();
+  lastInRadiation = !!state.inRadiation;
+}
+
 export function drawHud(ctx, state, now) {
+  playTransitionSounds(state);
   drawTitleStrip(ctx, state);
   drawShipStatusPanel(ctx, state);
   drawContractPanel(ctx, state);
