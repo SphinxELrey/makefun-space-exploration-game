@@ -6,6 +6,8 @@
 
 import { findBodyById } from './starmap.js';
 import { logEvent, logDiscovery } from './log.js';
+import { addShake, spawnBurst } from './ship.js';
+import { playContractFanfare } from './audio.js';
 
 function pickUnfinishedPlanets(state, count, excludeId) {
   const pool = state.chart.planets.filter((p) => !p.collected && p.id !== excludeId);
@@ -110,6 +112,11 @@ function completeContract(state) {
     until: state.time + 3.4,
   };
   state.contracts.active = null;
+  // v4 合同完成反馈：中震 + 金色爆点 + 金色闪光 + 四音琶音。
+  addShake(state, 6);
+  spawnBurst(state, state.ship.x, state.ship.y, '#ffd166', 24, 200);
+  state.flashes.push({ until: state.time + 0.3, color: '255, 209, 102' });
+  playContractFanfare();
   // The station always has more work: offer the next contract at once.
   offerContract(state);
 }
