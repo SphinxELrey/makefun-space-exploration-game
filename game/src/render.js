@@ -13,6 +13,12 @@ export function worldToScreen(state, wx, wy) {
 }
 
 export function drawScene(ctx, state, now) {
+  // v4 屏幕震动：震动期内整层画面按峰值随机抖动，衰减后归零。
+  ctx.save();
+  if (state.shakeMag > 0 && now <= state.shakeUntil) {
+    const m = state.shakeMag * (state.shakeUntil - now) / 0.3;
+    ctx.translate((Math.random() - 0.5) * 2 * m, (Math.random() - 0.5) * 2 * m);
+  }
   drawBackground(ctx, state, now);
   drawNebulae(ctx, state);
   drawRadiationZone(ctx, state, now);
@@ -27,10 +33,40 @@ export function drawScene(ctx, state, now) {
   drawWaypoint(ctx, state);
   drawShipTrail(ctx, state);
   drawShip(ctx, state, now);
+  drawSpeedLines(ctx, state, now);
   drawScanRing(ctx, state, now);
   drawParticles(ctx, state);
   drawStormTint(ctx, state, now);
   drawFlashes(ctx, state, now);
+  ctx.restore();
+}
+
+// v4 速度线：船速过 200 后，船身周围出现沿速度方向的拉长亮线，
+// 速度越快线越长越亮；松键滑行时随速度衰减自然消失。
+function drawSpeedLines(ctx, state, now) {
+  const ship = state.ship;
+  const speed = Math.hypot(ship.vx, ship.vy);
+  if (speed < 160 || state.mode !== 'play') return;
+  const s = worldToScreen(state, ship.x, ship.y);
+  const strength = Math.min(1, (speed - 160) / 140);
+  const ang = Math.atan2(ship.vy, ship.vx);
+  ctx.save();
+  ctx.strokeStyle = `rgba(180, 220, 255, ${0.4 * strength})`;
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 22; i++) {
+    const seed = Math.sin(i * 127.1 + Math.floor(now * 9) * 0.7) * 43758.5;
+    const frac = seed - Math.floor(seed);
+    const side = (frac - 0.5) * 260;
+    const along = (Math.sin(i * 311.7) * 0.5 + 0.5) * 160 - 40;
+    const len = 26 + strength * 46 + frac * 30;
+    const px = s.x + Math.cos(ang) * along - Math.sin(ang) * side;
+    const py = s.y + Math.sin(ang) * along + Math.cos(ang) * side;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + Math.cos(ang) * len, py + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // Radiation belt: a violet-red annulus around the station, 3600–4500 out.
@@ -522,9 +558,12 @@ function drawShip(ctx, state, now) {
     ctx.setLineDash([]);
   }
   ctx.rotate(ship.angle + Math.PI / 2);
-  // Engine flame when thrusting.
+  // Engine flame when thrusting: length follows thrustLevel (v4) — full
+  // burn stretches ~40 px, a fresh tap flickers short. Shot scenes have no
+  // live thrustLevel, so they burn at full length.
   if (ship.thrusting) {
-    const flick = 14 + Math.sin(now * 40) * 5 + Math.random() * 4;
+    const lvl = ship.thrustLevel > 0 ? ship.thrustLevel : 1;
+    const flick = (14 + Math.sin(now * 40) * 5 + Math.random() * 4) * (0.45 + 0.55 * lvl);
     const fg = ctx.createLinearGradient(0, 12, 0, 12 + flick + 14);
     fg.addColorStop(0, 'rgba(255, 220, 120, 0.95)');
     fg.addColorStop(0.5, 'rgba(255, 140, 50, 0.8)');
