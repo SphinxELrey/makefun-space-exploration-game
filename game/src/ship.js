@@ -177,10 +177,10 @@ export function checkAsteroidCollisions(state) {
         logWarning(state, '能量护盾挡下了小行星！护盾需要回站充能');
         return;
       }
-      // v4 分级打击感：撞击速度越快震得越重（轻擦 4 px，重撞 11 px），
-      // 再加一圈火花爆点和一声闷响；船体受损同时红闪。
+      // C 线三级打击感：轻擦 / 中撞 / 重撞——震屏、火花、闷响、红闪
+      // 和警报都按级走；轻擦只抖一下，不拉警报。船体 -9 不变。
       const impactSpeed = Math.hypot(ship.vx, ship.vy);
-      const heavy = impactSpeed > 200;
+      const tier = impactSpeed > 200 ? 2 : impactSpeed > 90 ? 1 : 0;
       ship.hull = Math.max(0, ship.hull - 9);
       ship.invulnerableUntil = state.time + 1.2;
       // Bounce off the rock.
@@ -188,12 +188,12 @@ export function checkAsteroidCollisions(state) {
       const ny = (ship.y - rock.y) / (d || 1);
       ship.vx = nx * 160;
       ship.vy = ny * 160;
-      addShake(state, heavy ? 11 : 4);
-      spawnBurst(state, ship.x, ship.y, '#ffb347', heavy ? 22 : 10, heavy ? 220 : 130);
-      playHitThud(heavy ? 1 : 0.5);
-      state.flashes.push({ until: state.time + 0.35, color: '255, 70, 60' });
+      addShake(state, [2, 6, 11][tier]);
+      spawnBurst(state, ship.x, ship.y, '#ffb347', [6, 14, 22][tier], [110, 160, 220][tier]);
+      playHitThud([0.3, 0.6, 1][tier]);
+      state.flashes.push({ until: state.time + [0.15, 0.25, 0.35][tier], color: '255, 70, 60' });
       logWarning(state, `撞上小行星！船体 -9（剩余 ${Math.round(ship.hull)}）`);
-      playAlarm();
+      if (tier > 0) playAlarm();
       if (ship.hull <= 0) {
         endExpedition(state, 'hull', '船体损毁');
       }
