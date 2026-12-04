@@ -9,7 +9,8 @@ import { drawScene } from './render.js';
 import { drawHud } from './hud.js';
 import { loadAssets } from './assets.js';
 import { setupShotScene, SHOT_TIME } from './shots.js';
-import { ensureAudioContext, setMuted, playClick } from './audio.js';
+import { ensureAudioContext, setMuted, playClick, updateThrustRoar } from './audio.js';
+import { setupTouch, hitTouchButton, clearTouchKeys, touchActive, touchPressedIds } from './touch.js';
 import { logInfo } from './log.js';
 import { updateEvents } from './events.js';
 import { updateHazard } from './hazard.js';
@@ -36,8 +37,10 @@ function readShotParam() {
 }
 
 function updateCamera(dt) {
-  const targetX = state.ship.x;
-  const targetY = state.ship.y;
+  // v4 相机前瞻：目标点 = 船位 + 速度 × 0.12 秒，高速时镜头提前看向
+  // 前方，配上速度线才有冲出去的感觉；低速时和原来一样跟船。
+  const targetX = state.ship.x + state.ship.vx * 0.12;
+  const targetY = state.ship.y + state.ship.vy * 0.12;
   const ease = 1 - Math.pow(0.001, dt);
   state.camera.x += (targetX - state.camera.x) * ease;
   state.camera.y += (targetY - state.camera.y) * ease;
@@ -70,6 +73,8 @@ function update(dt) {
     checkAsteroidCollisions(state);
     checkDocking(state);
     updateCamera(dt);
+    // v4 推进轰鸣跟推力走：满推最响，松键 0.25 秒内静下来。
+    updateThrustRoar(state.ship.thrusting ? state.thrustLevel : 0);
     // Low-fuel warning once per crossing.
     if (state.ship.fuel <= 12 && !state.lowFuelWarned) {
       state.lowFuelWarned = true;
@@ -120,6 +125,8 @@ function screenToWorld(sx, sy) {
 
 function handleCanvasClick(event) {
   ensureAudioContext();
+  // 触屏按钮上的点按不设航线：按钮自己处理。
+  if (touchActive() && hitTouchButton(canvas, event.clientX, event.clientY)) return;
   if (state.mode !== 'play') return;
   if (state.showHelp) {
     state.showHelp = false;
@@ -208,7 +215,16 @@ function boot() {
   const shot = readShotParam();
   window.addEventListener('keydown', handleKeyDown);
   window.addEventListener('keyup', handleKeyUp);
+  // v4 防粘键：窗口失焦时键盘和触屏的键一起清掉。
+  window.addEventListener('blur', () => {
+    keys.clear();
+    clearTouchKeys(keys);
+  });
   canvas.addEventListener('click', handleCanvasClick);
+  setupTouch(canvas, keys, {
+    scan: () => { ensureAudioContext(); if (state.showHelp) { state.showHelp = false; return; } startScan(state); },
+    ret: () => { ensureAudioContext(); if (state.showHelp) { state.showHelp = false; return; } tryBankAndReturn(state); },
+  });
   if (shot > 0) {
     // Screenshot scene: wait for the photo assets (bounded wait), then draw
     // one frozen frame and never simulate. On timeout the scene still
@@ -229,7 +245,7 @@ function boot() {
     window.requestAnimationFrame(frame);
   }
   // Test and automation hook: read-only access to the live state.
-  window.__starlightCartographer = { state, keys, restartExpedition };
+  window.__starlightCartographer = { state, keys, restartExpedition, touch: { active: touchActive, pressed: touchPressedIds } };
 }
 
 boot();
