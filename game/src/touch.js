@@ -8,6 +8,8 @@
 // （打开改装面板，再点下方三个购买钮，同 1 / 2 / 3 键）；靠近补给
 // 浮标：下方出现「加油」（同 F 键）。它们排在底部中央一排（y=560），
 // 停靠时飞船在屏中、左右两边是方向键与 E / R，互不遮挡。
+// v8：站内再加「修理」（同 F 键，修船 + 护盾充能），排在「商店」
+// 右边 x=860；商店打开时它让位给三个购买钮，互不重叠。
 
 // 坐标按 1280×720 的画布空间写，命中检测时按实际显示尺寸换算。
 // 按钮特意做大：手机上画布按宽缩放约 0.3 倍，44 px 半径的键在屏上
@@ -30,6 +32,8 @@ export const CONTEXT_BUTTONS = [
     when: (s) => s.mode === 'play' && s.dockedAt === 'station' && !!s.contracts.offered && !s.shopOpen },
   { id: 'shop', action: 'shop', x: 740, y: 560, r: 46, label: '商店', sub: '改装',
     when: (s) => s.mode === 'play' && s.dockedAt === 'station' && !s.shopOpen },
+  { id: 'repair', action: 'repair', x: 860, y: 560, r: 46, label: '修理', sub: '修船·充能',
+    when: (s) => s.mode === 'play' && s.dockedAt === 'station' && !s.shopOpen },
   { id: 'buy-tank', action: 'buy', upgradeId: 'tank', x: 540, y: 560, r: 42, label: '大油箱', sub: '300 分',
     when: (s) => s.mode === 'play' && s.dockedAt === 'station' && s.shopOpen },
   { id: 'buy-scanner', action: 'buy', upgradeId: 'scanner', x: 660, y: 560, r: 42, label: '扫描仪', sub: '250 分',
@@ -41,6 +45,25 @@ export const CONTEXT_BUTTONS = [
   { id: 'refuel', action: 'refuel', x: 700, y: 560, r: 46, label: '加油', sub: '120 分',
     when: (s) => s.mode === 'play' && s.dockedAt && s.dockedAt !== 'station' },
 ];
+
+// v8：结算/失败画面的重开钮：面板下方金边大按钮，同 R 键。画在面板
+// 外面（结算面板底边 634、失败面板底边 570），不挡面板里的分数和日志。
+export const RESTART_BUTTON = { id: 'restart', action: 'restart', x: 640, w: 280, h: 54, label: '再来一局' };
+function restartButtonY(state) {
+  return state.mode === 'summary' ? 668 : 624;
+}
+function restartButtonRect(state) {
+  const y = restartButtonY(state);
+  return { x: RESTART_BUTTON.x - RESTART_BUTTON.w / 2, y: y - RESTART_BUTTON.h / 2, w: RESTART_BUTTON.w, h: RESTART_BUTTON.h };
+}
+function hitRestartButton(state, x, y) {
+  if (!state || (state.mode !== 'summary' && state.mode !== 'gameover')) return null;
+  const r = restartButtonRect(state);
+  if (x >= r.x - 6 && x <= r.x + r.w + 6 && y >= r.y - 6 && y <= r.y + r.h + 6) {
+    return { ...RESTART_BUTTON, y: restartButtonY(state) };
+  }
+  return null;
+}
 
 // 此刻可见的全部触屏按钮：常驻键 + 符合情境的情境钮。
 export function visibleTouchButtons(state) {
@@ -56,6 +79,7 @@ export function visibleTouchButtons(state) {
 }
 
 function findTouchButton(id, state) {
+  if (id === 'restart') return { ...RESTART_BUTTON, y: restartButtonY(state) };
   return visibleTouchButtons(state).find((b) => b.id === id) || null;
 }
 
@@ -84,12 +108,17 @@ export function hitTouchButton(canvas, clientX, clientY, state) {
   if (rect.width === 0 || rect.height === 0) return null;
   const x = ((clientX - rect.left) / rect.width) * 1280;
   const y = ((clientY - rect.top) / rect.height) * 720;
+  // v8：结算/失败画面常驻键不画也不应响应，只判重开钮。
+  if (state && (state.mode === 'summary' || state.mode === 'gameover')) {
+    return hitRestartButton(state, x, y);
+  }
   for (const b of visibleTouchButtons(state)) {
     const dx = x - b.x;
     const dy = y - b.y;
     if (dx * dx + dy * dy <= (b.r + 6) * (b.r + 6)) return b;
   }
-  return null;
+  // 结算/失败画面的重开钮是矩形，单独判。
+  return hitRestartButton(state, x, y);
 }
 
 function pressButton(button, keys, actions) {
@@ -100,6 +129,8 @@ function pressButton(button, keys, actions) {
   if (button.action === 'contract' && actions.contract) actions.contract();
   if (button.action === 'shop' && actions.shop) actions.shop();
   if (button.action === 'refuel' && actions.refuel) actions.refuel();
+  if (button.action === 'repair' && actions.repair) actions.repair();
+  if (button.action === 'restart' && actions.restart) actions.restart();
   if (button.action === 'buy' && actions.buy) actions.buy(button.upgradeId);
 }
 
@@ -191,5 +222,35 @@ export function drawTouchControls(ctx, state) {
       ctx.fillText(b.sub, b.x, b.y + b.r + 13);
     }
   }
+  ctx.restore();
+}
+
+// v8：结算/失败画面的重开钮。drawHud 在结算屏画完之后才调用它，
+// 不会被结算屏的遮罩盖住；平时（play 模式）不画。
+export function drawEndRestartButton(ctx, state) {
+  if (!touchActive() || (state.mode !== 'summary' && state.mode !== 'gameover')) return;
+  const y = restartButtonY(state);
+  const down = pressed.has('restart');
+  const x = RESTART_BUTTON.x - RESTART_BUTTON.w / 2;
+  const top = y - RESTART_BUTTON.h / 2;
+  const r = 27;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x + r, top);
+  ctx.arcTo(x + RESTART_BUTTON.w, top, x + RESTART_BUTTON.w, top + RESTART_BUTTON.h, r);
+  ctx.arcTo(x + RESTART_BUTTON.w, top + RESTART_BUTTON.h, x, top + RESTART_BUTTON.h, r);
+  ctx.arcTo(x, top + RESTART_BUTTON.h, x, top, r);
+  ctx.arcTo(x, top, x + RESTART_BUTTON.w, top, r);
+  ctx.closePath();
+  ctx.fillStyle = down ? 'rgba(255, 209, 102, 0.9)' : 'rgba(255, 209, 102, 0.14)';
+  ctx.fill();
+  ctx.lineWidth = down ? 3 : 2;
+  ctx.strokeStyle = '#ffd166';
+  ctx.stroke();
+  ctx.fillStyle = down ? '#0a1030' : '#ffd166';
+  ctx.font = 'bold 22px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('再来一局 · R', RESTART_BUTTON.x, y + 1);
   ctx.restore();
 }
