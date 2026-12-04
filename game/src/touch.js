@@ -1,0 +1,145 @@
+// touch.js — 手机触屏操控：左下方向键 + 右下 E / R。
+// 方向键按住连续推进、松开即停；每个触点单独跟踪，多指可同时按
+// （比如同时按住上和左斜飞）；手指滑出按钮、抬起、取消、窗口失焦
+// 都会立刻松键，绝不粘住。按钮只在第一次触摸（或 ?touch=1）后出现。
+
+// 坐标按 1280×720 的画布空间写，命中检测时按实际显示尺寸换算。
+// 按钮特意做大：手机上画布按宽缩放约 0.3 倍，44 px 半径的键在屏上
+// 仍有约 27 px 直径，E / R 58 px 半径约 35 px 直径，防误触。
+export const TOUCH_BUTTONS = [
+  { id: 'up', key: 'arrowup', x: 150, y: 476, r: 44, label: '▲' },
+  { id: 'left', key: 'arrowleft', x: 56, y: 578, r: 44, label: '◀' },
+  { id: 'down', key: 'arrowdown', x: 150, y: 674, r: 44, label: '▼' },
+  { id: 'right', key: 'arrowright', x: 244, y: 578, r: 44, label: '▶' },
+  { id: 'scan', action: 'scan', x: 1092, y: 592, r: 58, label: 'E', sub: '扫描' },
+  { id: 'return', action: 'return', x: 1216, y: 592, r: 58, label: 'R', sub: '返航' },
+];
+
+let touchSeen = false;
+const pressed = new Set(); // 正被按住的按钮 id（画按下态用）
+const pointerMap = new Map(); // pointerId -> 按钮 id
+
+export function touchActive() {
+  if (touchSeen) return true;
+  try {
+    return new URLSearchParams(window.location.search).has('touch');
+  } catch (err) {
+    return false;
+  }
+}
+
+export function touchPressedIds() {
+  return pressed;
+}
+
+// 屏幕坐标换算到画布坐标后命中按钮；main.js 的点击选目标也要先过这里。
+export function hitTouchButton(canvas, clientX, clientY) {
+  if (!touchActive()) return null;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return null;
+  const x = ((clientX - rect.left) / rect.width) * 1280;
+  const y = ((clientY - rect.top) / rect.height) * 720;
+  for (const b of TOUCH_BUTTONS) {
+    const dx = x - b.x;
+    const dy = y - b.y;
+    if (dx * dx + dy * dy <= (b.r + 6) * (b.r + 6)) return b;
+  }
+  return null;
+}
+
+function pressButton(button, keys, actions) {
+  pressed.add(button.id);
+  if (button.key) keys.add(button.key);
+  if (button.action === 'scan' && actions.scan) actions.scan();
+  if (button.action === 'return' && actions.ret) actions.ret();
+}
+
+function releaseButton(button, keys) {
+  pressed.delete(button.id);
+  if (button.key) keys.delete(button.key);
+}
+
+// 松开所有触屏键：窗口失焦、页面隐藏时调用，防止切后台回来还粘着。
+export function clearTouchKeys(keys) {
+  for (const b of TOUCH_BUTTONS) {
+    if (b.key) keys.delete(b.key);
+  }
+  pressed.clear();
+  pointerMap.clear();
+}
+
+export function setupTouch(canvas, keys, actions) {
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.pointerType !== 'touch') return;
+    touchSeen = true;
+    const button = hitTouchButton(canvas, event.clientX, event.clientY);
+    if (!button) return;
+    event.preventDefault();
+    try { canvas.setPointerCapture(event.pointerId); } catch (err) { /* 旧浏览器没有捕获也照常工作 */ }
+    pointerMap.set(event.pointerId, button.id);
+    pressButton(button, keys, actions);
+  });
+
+  canvas.addEventListener('pointermove', (event) => {
+    if (!pointerMap.has(event.pointerId)) return;
+    const oldId = pointerMap.get(event.pointerId);
+    const button = hitTouchButton(canvas, event.clientX, event.clientY);
+    if (button && button.id === oldId) return;
+    const old = TOUCH_BUTTONS.find((b) => b.id === oldId);
+    if (old) releaseButton(old, keys);
+    if (button) {
+      pointerMap.set(event.pointerId, button.id);
+      pressButton(button, keys, actions);
+    } else {
+      pointerMap.delete(event.pointerId);
+    }
+  });
+
+  const releasePointer = (event) => {
+    const id = pointerMap.get(event.pointerId);
+    if (!id) return;
+    pointerMap.delete(event.pointerId);
+    const button = TOUCH_BUTTONS.find((b) => b.id === id);
+    if (button) releaseButton(button, keys);
+  };
+  canvas.addEventListener('pointerup', releasePointer);
+  canvas.addEventListener('pointercancel', releasePointer);
+  // 兜底防粘：最后一根手指抬起时（touchend 的 touches 为空），无论
+  // 哪个 pointerup 丢了，都把触屏键一次清干净。
+  const releaseAllOnTouchEnd = (event) => {
+    if (event.touches.length === 0) clearTouchKeys(keys);
+  };
+  canvas.addEventListener('touchend', releaseAllOnTouchEnd);
+  canvas.addEventListener('touchcancel', releaseAllOnTouchEnd);
+  window.addEventListener('blur', () => clearTouchKeys(keys));
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearTouchKeys(keys);
+  });
+}
+
+// 触屏按钮画在 HUD 最上层：半透明圆钮，按下时亮起 + 加粗描边。
+export function drawTouchControls(ctx, state) {
+  if (!touchActive() || state.mode !== 'play') return;
+  ctx.save();
+  for (const b of TOUCH_BUTTONS) {
+    const down = pressed.has(b.id);
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fillStyle = down ? 'rgba(120, 180, 255, 0.6)' : 'rgba(10, 20, 50, 0.55)';
+    ctx.fill();
+    ctx.lineWidth = down ? 3 : 2;
+    ctx.strokeStyle = down ? '#ffd166' : 'rgba(140, 180, 255, 0.55)';
+    ctx.stroke();
+    ctx.fillStyle = down ? '#0a1030' : 'rgba(230, 238, 255, 0.92)';
+    ctx.font = 'bold 24px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(b.label, b.x, b.y + 1);
+    if (b.sub) {
+      ctx.font = '11px "Segoe UI", sans-serif';
+      ctx.fillStyle = 'rgba(200, 215, 245, 0.85)';
+      ctx.fillText(b.sub, b.x, b.y + b.r + 13);
+    }
+  }
+  ctx.restore();
+}
