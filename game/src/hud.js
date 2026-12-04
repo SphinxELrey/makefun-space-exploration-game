@@ -10,7 +10,7 @@ import { contractProgressText, contractTargetBody } from './contracts.js';
 import { UPGRADES, ownedUpgradeNames } from './upgrades.js';
 import { eventCountdown, pirateDistance, stormWarning } from './events.js';
 import { RADIATION_INNER, RADIATION_OUTER } from './hazard.js';
-import { drawTouchControls, touchActive } from './touch.js';
+import { drawTouchControls, drawEndRestartButton, touchActive } from './touch.js';
 
 const PANEL = 'rgba(6, 12, 30, 0.78)';
 const PANEL_EDGE = 'rgba(120, 160, 255, 0.35)';
@@ -34,6 +34,8 @@ export function drawHud(ctx, state, now) {
   drawTouchControls(ctx, state);
   if (state.mode === 'summary') drawSummaryScreen(ctx, state, now);
   if (state.mode === 'gameover') drawGameOverScreen(ctx, state, now);
+  // v8：触屏重开钮画在结算/失败屏之后，不被遮罩盖住。
+  drawEndRestartButton(ctx, state);
   if (state.paused && state.mode === 'play') drawPausedOverlay(ctx, state);
   if (state.showHelp && state.mode === 'play') drawHelpOverlay(ctx, state);
 }
@@ -206,8 +208,8 @@ function drawShipStatusPanel(ctx, state) {
   ctx.fillText(`改装：${owned.length > 0 ? owned.join(' · ') : (touchActive() ? '无（回站后点「商店」购买）' : '无（回站按 1/2/3 购买）')}`, x + 12, y + 114);
   if (state.upgrades.shield) {
     ctx.fillStyle = state.shieldCharge > 0 ? '#50c8ff' : MUTED;
-    // v7：触屏没有 F 键，待充能时不再教按 F。
-    ctx.fillText(state.shieldCharge > 0 ? '护盾：已充能 ●' : (touchActive() ? '护盾：待充能' : '护盾：待充能（回站按 F 修复）'), x + 12, y + 130);
+    // v8：触屏有「修理」按钮，待充能时改指它，不再只写“待充能”。
+    ctx.fillText(state.shieldCharge > 0 ? '护盾：已充能 ●' : (touchActive() ? '护盾：待充能（点「修理」充能）' : '护盾：待充能（回站按 F 修复）'), x + 12, y + 130);
   }
   if (state.inRadiation) {
     ctx.fillStyle = '#dc82ff';
@@ -435,9 +437,10 @@ function drawProximityPrompt(ctx, state) {
   const ship = state.ship;
   const station = state.chart.station;
   if (distanceBetween(ship.x, ship.y, station.x, station.y) < WORLD.dockRange) {
-    // v7：触屏没有 T / 1 / 2 / 3 键，改指下方「合同」「商店」按钮。
+    // v8：触屏站内再加「修理」按钮，提示行同步指它；行要短——长了会
+    // 伸进左下 ▲ 键里（v8 第一版重拍就压住了“已停靠”三个字）。
     drawPromptLine(ctx, touchActive()
-      ? '已停靠曙光站 · 燃料与船体自动恢复 · 点「合同」接任务 · 点「商店」买改装'
+      ? '已停靠曙光站 · 下方「合同」接任务 · 「商店」买改装 · 「修理」修船充能'
       : '已停靠曙光站 · 燃料与船体自动恢复 · 按 T 接合同 · 按 1/2/3 买改装 · 按 R 返航结算');
     return;
   }
@@ -676,7 +679,7 @@ function drawHelpOverlay(ctx, state) {
       '燃料耗尽会漂流求救，船体归零会损毁——都丢货物',
     ]],
     ['◆ 生 存', [
-      '回曙光站：免费加油、修船、结算货物',
+      '回曙光站：免费加油，点「修理」修船充能、结算货物',
       '补给浮标：点「加油」120 分加满一次燃料',
       '越远的地方奖励越好，但要算好回程的油',
       '点右下 R：返航结算',
