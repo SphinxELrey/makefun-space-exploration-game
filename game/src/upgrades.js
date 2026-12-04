@@ -27,7 +27,7 @@ export const UPGRADES = [
     key: '3',
     name: '能量护盾',
     price: 400,
-    desc: '挡一次撞击（小行星或海盗），回曙光站充能',
+    desc: '挡一次撞击（小行星/海盗），回站充能',
   },
 ];
 
