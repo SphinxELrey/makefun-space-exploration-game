@@ -13,6 +13,7 @@ const PLANET_DEFS = [
   { name: '琥珀丘', sub: '沙丘星', kind: 'dunes', tier: 1, value: 110, radius: 52, dist: 900, color: '#e8b34a', color2: '#9a6a1e' },
   { name: '镜海', sub: '海洋星', kind: 'ocean', tier: 1, value: 140, radius: 58, dist: 1150, color: '#3fa8e0', color2: '#14507e' },
   // middle ring — the belt crosses here; better pay
+  { name: '潮汐', sub: '潮汐锁定星', kind: 'tide', tier: 2, value: 300, radius: 54, dist: 1500, color: '#45c8b8', color2: '#0d5a52' },
   { name: '铜环', sub: '环带巨行星', kind: 'ringed', tier: 2, value: 260, radius: 84, dist: 1750, color: '#d99a5b', color2: '#7e4a22' },
   { name: '熔炉', sub: '火山星', kind: 'lava', tier: 2, value: 320, radius: 56, dist: 2050, color: '#e2542e', color2: '#571505' },
   { name: '霜镜', sub: '冰原星', kind: 'ice', tier: 2, value: 300, radius: 60, dist: 2350, color: '#bfe6f2', color2: '#5d93ad' },
@@ -22,6 +23,7 @@ const PLANET_DEFS = [
   { name: '先民方碑', sub: '古代遗迹', kind: 'ruins', tier: 3, value: 850, radius: 66, dist: 3750, color: '#c9b896', color2: '#5d4f33' },
   { name: '幽光', sub: '荧光菌毯星', kind: 'glow', tier: 3, value: 700, radius: 48, dist: 4100, color: '#a58cff', color2: '#3d2a7a' },
   { name: '烬土', sub: '余烬星', kind: 'ember', tier: 3, value: 780, radius: 62, dist: 4450, color: '#e2723a', color2: '#33120a' },
+  { name: '雾海', sub: '迷雾星', kind: 'mist', tier: 3, value: 720, radius: 56, dist: 4650, color: '#b8c8d8', color2: '#4a5a70' },
 ];
 
 export function buildStarChart(seed) {
@@ -144,7 +146,7 @@ export function resourceNameFor(kind) {
     moss: '苔原孢子', dunes: '琥珀沙晶', ocean: '深海藻油',
     ringed: '环带冰矿', lava: '熔岩铱矿', ice: '霜晶', hive: '蜂窝钛矿',
     crystal: '谐振水晶', ruins: '先民碑文', glow: '荧光菌丝',
-    ember: '余烬核心', anomaly: '未知信号',
+    ember: '余烬核心', tide: '潮汐珊瑚', mist: '雾海氦-3', anomaly: '未知信号',
   };
   return names[kind] || '稀有矿物';
 }
@@ -163,6 +165,11 @@ export function distanceBetween(ax, ay, bx, by) {
 }
 
 // Fuel a straight burn would need for a leg, in the same units as the gauge.
+// v9 B线：210 → 60。三局无头实测（24 条航段）：每 45–73 距离烧 1 油，
+// 中位约 55——站→潮汐（1493）烧 25、幽光（3945）烧 67、雾海（4575）
+// 烧 91、幽灵信号（4022）烧 71；旧的 /210 把 1500 的航程报成 8 油，
+// 不到实耗的三分之一，玩家按提示飞会半路断油。/60 报 1500→25、
+// 4500→75，贴近实测中位，长途仍略乐观，提示行写的是“约需”。
 export function fuelEstimateForLeg(distance) {
-  return Math.ceil(distance / 210);
+  return Math.ceil(distance / 60);
 }
