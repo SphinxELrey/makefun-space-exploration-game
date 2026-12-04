@@ -5,8 +5,8 @@
 import { WORLD } from './state.js';
 import { distanceBetween, findBodyById } from './starmap.js';
 import { logDiscovery, logResourceCollected, logWarning, logEvent, logBanked } from './log.js';
-import { playScanPing, playDiscoveryChime, playCollectClink } from './audio.js';
-import { bankCargoAtStation, endExpedition } from './ship.js';
+import { playScanPing, playDiscoveryChime, playCollectClink, playScanSuccess, playCollectDing } from './audio.js';
+import { bankCargoAtStation, endExpedition, addShake, spawnBurst } from './ship.js';
 import { tryRescueBeacon, stormActive } from './events.js';
 import { tryDeliverContract, onScanForContract, onCollectForContract } from './contracts.js';
 import { effectiveScanRange, effectiveScanCost } from './upgrades.js';
@@ -106,6 +106,10 @@ function completeScan(state, body) {
     until: state.time + 3.2,
   };
   spawnScanMotes(state, body);
+  // v4 扫描成功反馈：轻震一下 + 一圈绿光爆点 + 成功音。
+  addShake(state, 3);
+  spawnBurst(state, body.x, body.y, '#8ef2c8', 12, 100);
+  playScanSuccess();
   playDiscoveryChime();
 }
 
@@ -118,7 +122,10 @@ function completeCollect(state, body) {
   logResourceCollected(state, body.resource, value);
   onCollectForContract(state, body);
   state.toast = { text: `已采集 ${body.resource}（${value} 分${bonus > 1 ? '，辐射带 +50%' : ''}），返航曙光站结算`, until: state.time + 3 };
-  playCollectClink();
+  // v4 采集反馈：轻震 + 金色爆点 + 入舱叮咚。
+  addShake(state, 2);
+  spawnBurst(state, state.ship.x, state.ship.y, '#ffd166', 10, 110);
+  playCollectDing();
 }
 
 function discoveryFlavor(body) {
