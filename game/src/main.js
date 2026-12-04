@@ -126,7 +126,7 @@ function screenToWorld(sx, sy) {
 function handleCanvasClick(event) {
   ensureAudioContext();
   // 触屏按钮上的点按不设航线：按钮自己处理。
-  if (touchActive() && hitTouchButton(canvas, event.clientX, event.clientY)) return;
+  if (touchActive() && hitTouchButton(canvas, event.clientX, event.clientY, state)) return;
   if (state.mode !== 'play') return;
   if (state.showHelp) {
     state.showHelp = false;
@@ -224,7 +224,12 @@ function boot() {
   setupTouch(canvas, keys, {
     scan: () => { ensureAudioContext(); if (state.showHelp) { state.showHelp = false; return; } startScan(state); },
     ret: () => { ensureAudioContext(); if (state.showHelp) { state.showHelp = false; return; } tryBankAndReturn(state); },
-  });
+    // v7 情境钮：作用与键盘 T / 1 / 2 / 3 / F 完全相同，只是点按钮。
+    contract: () => { ensureAudioContext(); if (state.showHelp) { state.showHelp = false; return; } if (state.mode === 'play') acceptContract(state); },
+    shop: () => { ensureAudioContext(); if (state.showHelp) { state.showHelp = false; return; } if (state.mode === 'play' && state.dockedAt === 'station') { state.shopOpen = !state.shopOpen; playClick(); } },
+    refuel: () => { ensureAudioContext(); if (state.showHelp) { state.showHelp = false; return; } if (state.mode === 'play') refuelAtOutpost(state); },
+    buy: (id) => { ensureAudioContext(); if (state.showHelp) { state.showHelp = false; return; } if (state.mode === 'play') buyUpgrade(state, id); },
+  }, state);
   if (shot > 0) {
     // Screenshot scene: wait for the photo assets (bounded wait), then draw
     // one frozen frame and never simulate. On timeout the scene still
