@@ -8,6 +8,10 @@ import { RADIATION_INNER, RADIATION_OUTER } from './hazard.js';
 import { stormActive, stormWarning } from './events.js';
 import { contractTargetBody } from './contracts.js';
 
+// A-line: 辐射雾效的平滑量（模块内私有，不碰 state.js）。进带时每帧
+// 向 1 靠拢、出带时向 0 回落，约 1 秒完成过渡；截图场景直接取目标值。
+let radTint = 0;
+
 export function worldToScreen(state, wx, wy) {
   return { x: wx - state.camera.x + WORLD.width / 2, y: wy - state.camera.y + WORLD.height / 2 };
 }
@@ -37,8 +41,22 @@ export function drawScene(ctx, state, now) {
   drawScanRing(ctx, state, now);
   drawParticles(ctx, state);
   drawStormTint(ctx, state, now);
+  drawRadiationTint(ctx, state, now);
   drawFlashes(ctx, state, now);
   ctx.restore();
+}
+
+// A-line: 辐射带视觉过渡——带内全屏紫色暗角渐入，出带渐出；截图
+// 场景（时间冻结）直接取目标值，不用等渐变跑完。
+function drawRadiationTint(ctx, state, now) {
+  const target = state.inRadiation ? 1 : 0;
+  radTint = state.shotMode ? target : radTint + (target - radTint) * 0.05;
+  if (radTint < 0.01) return;
+  const g = ctx.createRadialGradient(WORLD.width / 2, WORLD.height / 2, 240, WORLD.width / 2, WORLD.height / 2, 780);
+  g.addColorStop(0, 'rgba(150, 80, 255, 0)');
+  g.addColorStop(1, `rgba(150, 80, 255, ${0.22 * radTint})`);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, WORLD.width, WORLD.height);
 }
 
 // v4 速度线：船速过 200 后，船身周围出现沿速度方向的拉长亮线，
@@ -71,9 +89,13 @@ function drawSpeedLines(ctx, state, now) {
 
 // Radiation belt: a violet-red annulus around the station, 3600–4500 out.
 // The outer planets sit inside it — the ring is the price tag on their loot.
+// A-line: 带子本身也随飞船接近变浓——远处只是淡影，靠近时紫雾渐入。
 function drawRadiationZone(ctx, state, now) {
   const c = worldToScreen(state, 0, 0);
-  const pulse = 0.05 + 0.02 * Math.sin(now * 1.4);
+  const shipDist = Math.hypot(state.ship.x, state.ship.y);
+  const bandGap = Math.max(0, Math.abs(shipDist - 4050) - 450);
+  const prox = Math.max(0, Math.min(1, 1 - bandGap / 800));
+  const pulse = 0.04 + 0.10 * prox + 0.02 * Math.sin(now * 1.4);
   ctx.save();
   ctx.beginPath();
   ctx.arc(c.x, c.y, RADIATION_OUTER, 0, Math.PI * 2);
@@ -82,7 +104,7 @@ function drawRadiationZone(ctx, state, now) {
   ctx.fill('evenodd');
   ctx.setLineDash([10, 14]);
   ctx.lineDashOffset = -now * 12;
-  ctx.strokeStyle = 'rgba(220, 130, 255, 0.5)';
+  ctx.strokeStyle = `rgba(220, 130, 255, ${0.35 + 0.3 * prox})`;
   ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(c.x, c.y, RADIATION_OUTER, 0, Math.PI * 2); ctx.stroke();
   ctx.beginPath(); ctx.arc(c.x, c.y, RADIATION_INNER, 0, Math.PI * 2); ctx.stroke();
@@ -287,6 +309,24 @@ function drawPlanet(ctx, state, body, now) {
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(0, 0, r + 1, 0, Math.PI * 2); ctx.stroke();
     }
+  }
+
+  // A-line: 接近光照——飞船贴近时，行星向阳面提亮、大气辉光增强，
+  // 像被船灯照亮；700 外渐弱到无，远景行星不受影响。
+  const shipDist = Math.hypot(state.ship.x - body.x, state.ship.y - body.y) - r;
+  const approach = Math.max(0, Math.min(1, 1 - shipDist / 700));
+  if (approach > 0) {
+    const pg = ctx.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.2, 0, 0, r * 1.6);
+    pg.addColorStop(0, `rgba(255, 240, 210, ${0.22 * approach})`);
+    pg.addColorStop(1, 'rgba(255, 240, 210, 0)');
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = pg;
+    ctx.beginPath(); ctx.arc(0, 0, r * 1.6, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = `rgba(190, 225, 255, ${0.35 + 0.45 * approach})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, r + 1, 0, Math.PI * 2); ctx.stroke();
   }
 
   // Scanned marker: a small green ring and check star.
@@ -505,9 +545,14 @@ function drawTargetLine(ctx, state) {
   const need = Math.ceil(dist / 210);
   ctx.font = 'bold 12px "Segoe UI", sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#8ef2c8';
+  // A-line: 航线标签加暗色衬底——压在亮星云/行星上也读得清。
   const label = `航线 → ${body.name} · ${dist} km · 约需燃料 ${need}`;
-  ctx.fillText(label, (ship.x + dest.x) / 2 + 12, (ship.y + dest.y) / 2 - 10);
+  const lx = (ship.x + dest.x) / 2 + 12;
+  const ly = (ship.y + dest.y) / 2 - 10;
+  ctx.fillStyle = 'rgba(4, 8, 20, 0.65)';
+  ctx.fillRect(lx - 6, ly - 14, ctx.measureText(label).width + 12, 19);
+  ctx.fillStyle = '#8ef2c8';
+  ctx.fillText(label, lx, ly);
   ctx.restore();
 }
 
@@ -548,6 +593,16 @@ function drawShip(ctx, state, now) {
   halo.addColorStop(1, 'rgba(4, 8, 20, 0)');
   ctx.fillStyle = halo;
   ctx.beginPath(); ctx.arc(0, 0, 46, 0, Math.PI * 2); ctx.fill();
+  // A-line: 受击闪光——红闪（撞击/辐射灼伤）期间，船身外扩一圈
+  // 白炽冲击环，0.35 秒内扩散淡出。
+  for (const f of state.flashes) {
+    if (now <= f.until && f.color.indexOf('255, 70') === 0) {
+      const hp = 1 - (f.until - now) / 0.35;
+      ctx.strokeStyle = `rgba(255, 220, 200, ${0.9 * (1 - hp)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, 26 + hp * 26, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
   // Low-fuel blink.
   if (ship.fuel <= 12 && Math.sin(now * 6) > 0) {
     ctx.strokeStyle = 'rgba(255, 80, 60, 0.8)';
@@ -578,6 +633,16 @@ function drawShip(ctx, state, now) {
     ctx.beginPath();
     ctx.moveTo(-6, 12); ctx.lineTo(0, 12 + flick + 14); ctx.lineTo(6, 12);
     ctx.closePath(); ctx.fill();
+    // A-line: 尾焰辉光——喷口一团加色辉光，随推力等级明暗、大小变化。
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const gg = ctx.createRadialGradient(0, 18, 0, 0, 18, 26 + 18 * lvl);
+    gg.addColorStop(0, `rgba(255, 190, 90, ${0.55 * lvl})`);
+    gg.addColorStop(0.5, `rgba(255, 120, 40, ${0.22 * lvl})`);
+    gg.addColorStop(1, 'rgba(255, 80, 30, 0)');
+    ctx.fillStyle = gg;
+    ctx.beginPath(); ctx.arc(0, 18, 26 + 18 * lvl, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
   }
   // v2 photo hull: the retouched ship sprite, screen-blended so the black
   // backdrop of the photo vanishes against space. The v1 code hull below
