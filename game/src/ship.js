@@ -214,6 +214,7 @@ export function checkDocking(state) {
   if (nearStation) state.dockedAt = 'station';
   else if (nearOutpost) state.dockedAt = nearOutpost.id;
   else state.dockedAt = null;
+  if (!state.dockedAt) state.shopOpen = false; // v7：离站就收起触屏商店
   if (state.dockedAt && !wasDocked) {
     const label = state.dockedAt === 'station' ? '曙光站' : nearOutpost.name;
     logInfo(state, `已停靠 ${label}`);
