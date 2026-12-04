@@ -241,6 +241,7 @@ export function refuelAtOutpost(state) {
     return false;
   }
   state.score -= WORLD.outpostRefuelCost;
+  state.scoreParts.spent += WORLD.outpostRefuelCost; // v5 结算明细：花掉的分
   ship.fuel = ship.fuelMax;
   logEvent(state, `补给浮标加满燃料（-120 分）`);
   playDockChime();
@@ -261,6 +262,7 @@ export function bankCargoAtStation(state) {
   if (state.dockedAt !== 'station' || state.cargoValue <= 0) return 0;
   const value = state.cargoValue;
   state.score += value;
+  state.scoreParts.cargo += value; // v5 结算明细：入库货物分
   state.cargoValue = 0;
   state.cargoUnits = 0;
   return value;
