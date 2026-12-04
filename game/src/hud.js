@@ -465,28 +465,65 @@ function drawSummaryScreen(ctx, state, now) {
   ctx.font = 'bold 44px "Segoe UI", sans-serif';
   ctx.fillStyle = '#ffd166';
   ctx.fillText(`${s.finalScore} 分`, WORLD.width / 2, y + 132);
-  ctx.font = '13px "Segoe UI", sans-serif';
-  ctx.fillStyle = TEXT;
+  // v5 结算双栏：左栏远征统计，右栏分数明细（扫描 + 货物 + 合同 +
+  // 救援 − 花费 = 最终分）；采集货物读入库总额，返航后也不再显示 0。
+  const parts = state.scoreParts || { scan: 0, cargo: 0, rescue: 0, spent: 0 };
+  ctx.font = 'bold 13px "Segoe UI", sans-serif';
+  ctx.fillStyle = '#9fc4ff';
+  ctx.textAlign = 'center';
+  ctx.fillText('— 远征统计 —', x + 180, y + 162);
+  ctx.fillText('— 分数明细 —', x + w - 180, y + 162);
   const rows = [
     ['发现地点', `${s.discoveries} 处`],
     ['扫描行星', `${s.planetsScanned} / ${s.planetsTotal}`],
-    ['采集货物', `${s.cargoValue} 分已入库`],
+    ['采集货物', `${parts.cargo} 分已入库`],
     ['完成合同', `${state.contracts.completed} 份 · 奖励 ${state.contracts.earned} 分`],
     ['飞船改装', ownedUpgradeNames(state).join(' · ') || '无'],
     ['飞行距离', `${Math.round(s.distanceFlown / 1000)}k km`],
     ['航行天数', `${s.days} 天`],
     ['扫描次数', `${s.scansDone} 次`],
   ];
-  let ry = y + 168;
-  ctx.textAlign = 'left';
-  for (const [label, value] of rows) {
+  const detail = [
+    ['扫描发现', `+${parts.scan} 分`],
+    ['货物入库', `+${parts.cargo} 分`],
+    ['合同奖励', `+${state.contracts.earned} 分`],
+  ];
+  if (parts.rescue > 0) detail.push(['救援奖励', `+${parts.rescue} 分`]);
+  if (parts.spent > 0) detail.push(['花费支出', `−${parts.spent} 分`]);
+  let ry = y + 186;
+  ctx.font = '13px "Segoe UI", sans-serif';
+  for (let i = 0; i < rows.length; i++) {
+    ctx.textAlign = 'left';
     ctx.fillStyle = MUTED;
-    ctx.fillText(label, x + 60, ry);
+    ctx.fillText(rows[i][0], x + 60, ry);
     ctx.textAlign = 'right';
     ctx.fillStyle = TEXT;
-    ctx.fillText(value, x + w - 60, ry);
-    ctx.textAlign = 'left';
-    ry += 24;
+    ctx.fillText(rows[i][1], x + 300, ry);
+    if (i < detail.length) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = MUTED;
+      ctx.fillText(detail[i][0], x + 340, ry);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = TEXT;
+      ctx.fillText(detail[i][1], x + w - 60, ry);
+    }
+    if (i === detail.length) {
+      // 合计行：金色分隔线上方收束，明细之和就是最终分。
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x + 340, ry - 14);
+      ctx.lineTo(x + w - 60, ry - 14);
+      ctx.stroke();
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 13px "Segoe UI", sans-serif';
+      ctx.fillStyle = '#ffd166';
+      ctx.fillText('合 计', x + 340, ry);
+      ctx.textAlign = 'right';
+      ctx.fillText(`${s.finalScore} 分`, x + w - 60, ry);
+      ctx.font = '13px "Segoe UI", sans-serif';
+    }
+    ry += 23;
   }
   ctx.textAlign = 'center';
   ctx.font = 'bold 13px "Segoe UI", sans-serif';
@@ -565,43 +602,75 @@ function drawPausedOverlay(ctx, state) {
 }
 
 function drawHelpOverlay(ctx, state) {
-  const w = 560, h = 428, x = (WORLD.width - w) / 2, y = (WORLD.height - h) / 2;
+  // v5 标题画面：金色大标题 + 英文副标 + 分隔线 + 目标行，三组规则
+  // （飞行 / 生存 / 进阶）分栏排布，开始提示做成呼吸感金边按钮。
+  const w = 560, h = 496, x = (WORLD.width - w) / 2, y = (WORLD.height - h) / 2;
   ctx.save();
   ctx.fillStyle = 'rgba(6, 12, 30, 0.94)';
   roundPanel(ctx, x, y, w, h, 16); ctx.fill();
   ctx.strokeStyle = PANEL_EDGE; ctx.lineWidth = 1.5; ctx.stroke();
   ctx.textAlign = 'center';
-  ctx.font = 'bold 24px "Segoe UI", sans-serif';
-  ctx.fillStyle = TEXT;
-  ctx.fillText('星图测绘员', WORLD.width / 2, y + 44);
-  ctx.font = '13px "Segoe UI", sans-serif';
+  ctx.font = 'bold 30px "Segoe UI", sans-serif';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText('星图测绘员', WORLD.width / 2, y + 46);
+  ctx.font = '12px "Segoe UI", sans-serif';
   ctx.fillStyle = MUTED;
-  ctx.fillText('你是测绘者号的领航员。测绘未知星域，带发现平安回家。', WORLD.width / 2, y + 68);
-  const lines = [
-    'WASD / 方向键：推进（耗燃料，滑行免费）',
-    '鼠标点选行星：设定航线，显示距离与燃料估算',
-    '靠近行星按 E：扫描发现，再按 E 登陆采集',
-    '燃料耗尽会漂流求救，船体归零会损毁——都丢货物',
-    '回曙光站：免费加油、修船、结算货物',
-    '补给浮标：120 分加满一次燃料',
-    '越远的地方奖励越好，但要算好回程的油',
-    '合同：停靠曙光站按 T 接合同，送货/测绘/采集拿奖励',
-    '改装：停靠曙光站按 1 大油箱 300 分 / 2 扫描仪 250 分 / 3 护盾 400 分',
-    '辐射带：外环紫色环带内船体持续受损，但扫描收益 +50%',
-    '随机事件：太阳风暴（耗油翻倍、禁扫描）、求救信号（按 E 救援）、海盗伏击',
-    '按 R：返航结算，按 P：暂停，按 M：静音',
-  ];
-  ctx.textAlign = 'left';
+  ctx.fillText('S T A R L I G H T   C A R T O G R A P H E R', WORLD.width / 2, y + 70);
+  ctx.strokeStyle = 'rgba(255, 209, 102, 0.6)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(WORLD.width / 2 - 70, y + 84);
+  ctx.lineTo(WORLD.width / 2 + 70, y + 84);
+  ctx.stroke();
   ctx.font = '13px "Segoe UI", sans-serif';
-  let ly = y + 100;
-  for (const line of lines) {
-    ctx.fillStyle = TEXT;
-    ctx.fillText('·  ' + line, x + 36, ly);
-    ly += 24;
+  ctx.fillStyle = TEXT;
+  ctx.fillText('30 天窗口 · 扫描 12 颗行星 + 神秘信号 · 燃料决定你能走多远', WORLD.width / 2, y + 106);
+  const sections = [
+    ['◆ 飞 行', [
+      'WASD / 方向键：推进（耗燃料，滑行免费）',
+      '鼠标点选行星：设定航线，显示距离与燃料估算',
+      '靠近行星按 E：扫描发现，再按 E 登陆采集',
+      '燃料耗尽会漂流求救，船体归零会损毁——都丢货物',
+    ]],
+    ['◆ 生 存', [
+      '回曙光站：免费加油、修船、结算货物',
+      '补给浮标：120 分加满一次燃料',
+      '越远的地方奖励越好，但要算好回程的油',
+      '按 R：返航结算，按 P：暂停，按 M：静音',
+    ]],
+    ['◆ 进 阶', [
+      '合同：停靠曙光站按 T 接合同，送货/测绘/采集拿奖励',
+      '改装：停靠曙光站按 1 大油箱 300 分 / 2 扫描仪 250 分 / 3 护盾 400 分',
+      '辐射带：外环紫色环带内船体持续受损，但扫描收益 +50%',
+      '随机事件：太阳风暴（耗油翻倍、禁扫描）、求救信号（按 E 救援）、海盗伏击',
+    ]],
+  ];
+  let sy = y + 134;
+  for (const [header, lines] of sections) {
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 12px "Segoe UI", sans-serif';
+    ctx.fillStyle = '#8ef2c8';
+    ctx.fillText(header, x + 36, sy);
+    ctx.font = '13px "Segoe UI", sans-serif';
+    let ly = sy + 20;
+    for (const line of lines) {
+      ctx.fillStyle = TEXT;
+      ctx.fillText('·  ' + line, x + 36, ly);
+      ly += 22;
+    }
+    sy += 110;
   }
+  // 开始按钮：金边圆角，呼吸感明暗，代替原来一行素字。
+  const pulse = 0.65 + 0.35 * Math.sin(state.time * 2.5);
+  const bw = 250, bh = 34, bx = (WORLD.width - bw) / 2, by = y + h - 48;
+  ctx.globalAlpha = pulse;
+  ctx.fillStyle = 'rgba(255, 209, 102, 0.12)';
+  roundPanel(ctx, bx, by, bw, bh, 17); ctx.fill();
+  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 1.5; ctx.stroke();
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#8ef2c8';
+  ctx.fillStyle = '#ffd166';
   ctx.font = 'bold 14px "Segoe UI", sans-serif';
-  ctx.fillText('按任意键开始测绘', WORLD.width / 2, y + h - 22);
+  ctx.fillText('按任意键开始测绘', WORLD.width / 2, by + 22);
+  ctx.globalAlpha = 1;
   ctx.restore();
 }
