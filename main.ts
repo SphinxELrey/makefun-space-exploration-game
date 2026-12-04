@@ -3,7 +3,7 @@
 // vendor/makefun-game.ts. Node 22 standard library only, no network, and
 // deterministic: two runs write byte-identical output.
 
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { buildDossier } from './vendor/makefun-game.ts';
 
@@ -26,7 +26,6 @@ function copyEntryTree(sourceDir: string, targetDir: string): void {
 }
 
 function main(): void {
-  rmSync(OUTPUT_DIR, { recursive: true, force: true });
   mkdirSync(OUTPUT_DIR, { recursive: true });
   copyEntryTree(join(REPO_ROOT, 'game'), join(OUTPUT_DIR, 'game'));
   copyEntryTree(join(REPO_ROOT, 'screenshots'), join(OUTPUT_DIR, 'screenshots'));
