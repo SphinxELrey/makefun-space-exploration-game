@@ -3,6 +3,7 @@
 
 import { WORLD } from './state.js';
 import { mulberry32 } from './rng.js';
+import { planetTexture, shipTexture, drawNebulaBackdrop, drawTexturedPlanet, drawRingedPlanet, drawShipSprite } from './assets.js';
 
 export function worldToScreen(state, wx, wy) {
   return { x: wx - state.camera.x + WORLD.width / 2, y: wy - state.camera.y + WORLD.height / 2 };
@@ -31,6 +32,8 @@ function drawBackground(ctx, state, now) {
   g.addColorStop(1, '#03040c');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+  // Photo nebula parallax layer, drawn under the starfield.
+  drawNebulaBackdrop(ctx, state, now);
   // Parallax starfield: three layers drift at different rates.
   for (const star of state.chart.stars) {
     const par = 0.25 + star.layer * 0.25;
@@ -91,24 +94,37 @@ function drawPlanet(ctx, state, body, now) {
     ctx.setLineDash([6, 8]);
     ctx.beginPath(); ctx.arc(0, 0, r + 14 + 4 * Math.sin(now * 2), 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
-    const core = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 2, 0, 0, r);
-    core.addColorStop(0, '#e8d5ff');
-    core.addColorStop(0.6, '#8b4de8');
-    core.addColorStop(1, '#2a1050');
-    ctx.fillStyle = core;
-    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    const anomalyTex = planetTexture('anomaly');
+    if (anomalyTex) {
+      drawTexturedPlanet(ctx, anomalyTex, r, '#a58cff');
+    } else {
+      const core = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 2, 0, 0, r);
+      core.addColorStop(0, '#e8d5ff');
+      core.addColorStop(0.6, '#8b4de8');
+      core.addColorStop(1, '#2a1050');
+      ctx.fillStyle = core;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    }
   } else {
-    const g = ctx.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r);
-    g.addColorStop(0, body.color);
-    g.addColorStop(0.75, body.color2);
-    g.addColorStop(1, '#05060f');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-    drawPlanetSurface(ctx, body, r, rng, now);
-    // Thin atmosphere rim.
-    ctx.strokeStyle = 'rgba(160, 200, 255, 0.28)';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, 0, r + 1, 0, Math.PI * 2); ctx.stroke();
+    // v2 photo texture; the v1 gradient + surface drawing below is the
+    // fallback while the image is still loading.
+    const tex = planetTexture(body.kind);
+    if (tex) {
+      if (body.kind === 'ringed') drawRingedPlanet(ctx, tex, r, body.color);
+      else drawTexturedPlanet(ctx, tex, r, body.color);
+    } else {
+      const g = ctx.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r);
+      g.addColorStop(0, body.color);
+      g.addColorStop(0.75, body.color2);
+      g.addColorStop(1, '#05060f');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+      drawPlanetSurface(ctx, body, r, rng, now);
+      // Thin atmosphere rim.
+      ctx.strokeStyle = 'rgba(160, 200, 255, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, r + 1, 0, Math.PI * 2); ctx.stroke();
+    }
   }
 
   // Scanned marker: a small green ring and check star.
@@ -383,29 +399,36 @@ function drawShip(ctx, state, now) {
     ctx.moveTo(-6, 12); ctx.lineTo(0, 12 + flick + 14); ctx.lineTo(6, 12);
     ctx.closePath(); ctx.fill();
   }
-  // Hull: swept delta wings, pale silver with a teal stripe.
-  ctx.fillStyle = '#dfe9ff';
-  ctx.beginPath();
-  ctx.moveTo(0, -20);
-  ctx.lineTo(7, 6);
-  ctx.lineTo(16, 14);
-  ctx.lineTo(5, 10);
-  ctx.lineTo(0, 12);
-  ctx.lineTo(-5, 10);
-  ctx.lineTo(-16, 14);
-  ctx.lineTo(-7, 6);
-  ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#2fa8a0';
-  ctx.beginPath();
-  ctx.moveTo(0, -20); ctx.lineTo(3.5, 2); ctx.lineTo(-3.5, 2);
-  ctx.closePath(); ctx.fill();
-  // Cockpit.
-  ctx.fillStyle = '#1b2f55';
-  ctx.beginPath(); ctx.arc(0, -8, 3.5, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(140, 220, 255, 0.9)';
-  ctx.beginPath(); ctx.arc(-1, -9, 1.6, 0, Math.PI * 2); ctx.fill();
-  // Star emblem on the wing.
-  drawStarMark(ctx, 0, 6, 3.2, '#ffd166');
+  // v2 photo hull: the retouched ship sprite, screen-blended so the black
+  // backdrop of the photo vanishes against space. The v1 code hull below
+  // is the fallback while the image is still loading.
+  const shipTex = shipTexture();
+  if (shipTex) {
+    drawShipSprite(ctx, shipTex, 64);
+  } else {
+    ctx.fillStyle = '#dfe9ff';
+    ctx.beginPath();
+    ctx.moveTo(0, -20);
+    ctx.lineTo(7, 6);
+    ctx.lineTo(16, 14);
+    ctx.lineTo(5, 10);
+    ctx.lineTo(0, 12);
+    ctx.lineTo(-5, 10);
+    ctx.lineTo(-16, 14);
+    ctx.lineTo(-7, 6);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#2fa8a0';
+    ctx.beginPath();
+    ctx.moveTo(0, -20); ctx.lineTo(3.5, 2); ctx.lineTo(-3.5, 2);
+    ctx.closePath(); ctx.fill();
+    // Cockpit.
+    ctx.fillStyle = '#1b2f55';
+    ctx.beginPath(); ctx.arc(0, -8, 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(140, 220, 255, 0.9)';
+    ctx.beginPath(); ctx.arc(-1, -9, 1.6, 0, Math.PI * 2); ctx.fill();
+    // Star emblem on the wing.
+    drawStarMark(ctx, 0, 6, 3.2, '#ffd166');
+  }
   ctx.restore();
   // Ship label.
   ctx.font = 'bold 12px "Segoe UI", sans-serif';
@@ -470,6 +493,9 @@ function drawScanRing(ctx, state, now) {
 }
 
 function drawParticles(ctx, state) {
+  ctx.save();
+  // Additive glow: exhaust and scan motes bloom against the dark sky.
+  ctx.globalCompositeOperation = 'lighter';
   for (const p of state.particles) {
     const s = worldToScreen(state, p.x, p.y);
     ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
@@ -477,6 +503,7 @@ function drawParticles(ctx, state) {
     ctx.beginPath(); ctx.arc(s.x, s.y, p.size, 0, Math.PI * 2); ctx.fill();
   }
   ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
 function drawFlashes(ctx, state, now) {
