@@ -5,6 +5,8 @@ import { WORLD } from './state.js';
 import { distanceBetween } from './starmap.js';
 import { logWarning, logInfo, logEvent } from './log.js';
 import { playThrustHum, playAlarm, playDockChime } from './audio.js';
+import { tryBlockHit, rechargeShield } from './upgrades.js';
+import { onDockStationForContract } from './contracts.js';
 
 export function applyThrustInput(state, keys, dt) {
   const ship = state.ship;
@@ -31,7 +33,10 @@ export function applyThrustInput(state, keys, dt) {
   ship.vx += dx * WORLD.thrustAccel * dt;
   ship.vy += dy * WORLD.thrustAccel * dt;
   ship.angle = Math.atan2(dy, dx);
-  ship.fuel = Math.max(0, ship.fuel - WORLD.thrustFuelPerSecond * dt);
+  // Solar storm doubles the burn: every push costs twice the fuel.
+  const stormBurn = state.event && state.event.kind === 'storm' && state.event.phase === 'active';
+  const burnRate = WORLD.thrustFuelPerSecond * (stormBurn ? 2 : 1);
+  ship.fuel = Math.max(0, ship.fuel - burnRate * dt);
   ship.thrusting = true;
   ship.thrustDir = Math.atan2(dy, dx);
   spawnThrustParticles(state, dx, dy);
@@ -111,6 +116,16 @@ export function checkAsteroidCollisions(state) {
   for (const rock of state.chart.asteroids) {
     const d = distanceBetween(ship.x, ship.y, rock.x, rock.y);
     if (d < rock.radius + 14) {
+      // A charged shield eats the rock instead of the hull.
+      if (tryBlockHit(state)) {
+        ship.invulnerableUntil = state.time + 1.2;
+        const nx = (ship.x - rock.x) / (d || 1);
+        const ny = (ship.y - rock.y) / (d || 1);
+        ship.vx = nx * 160;
+        ship.vy = ny * 160;
+        logWarning(state, '能量护盾挡下了小行星！护盾需要回站充能');
+        return;
+      }
       ship.hull = Math.max(0, ship.hull - 9);
       ship.invulnerableUntil = state.time + 1.2;
       // Bounce off the rock.
@@ -145,10 +160,12 @@ export function checkDocking(state) {
     const label = state.dockedAt === 'station' ? '曙光站' : nearOutpost.name;
     logInfo(state, `已停靠 ${label}`);
     playDockChime();
+    // Haul contracts settle the moment the cargo is home.
+    if (state.dockedAt === 'station') onDockStationForContract(state);
   }
   if (state.dockedAt === 'station') {
     // Home base: free refuel and slow repair.
-    if (ship.fuel < WORLD.fuelMax) ship.fuel = Math.min(WORLD.fuelMax, ship.fuel + WORLD.stationRefuelRate * 0.016);
+    if (ship.fuel < ship.fuelMax) ship.fuel = Math.min(ship.fuelMax, ship.fuel + WORLD.stationRefuelRate * 0.016);
     if (ship.hull < WORLD.hullMax) ship.hull = Math.min(WORLD.hullMax, ship.hull + 4 * 0.016);
     if (ship.drifting) {
       ship.drifting = false;
@@ -160,13 +177,13 @@ export function checkDocking(state) {
 export function refuelAtOutpost(state) {
   const ship = state.ship;
   if (!state.dockedAt || state.dockedAt === 'station') return false;
-  if (ship.fuel >= WORLD.fuelMax) return false;
+  if (ship.fuel >= ship.fuelMax) return false;
   if (state.score < WORLD.outpostRefuelCost) {
     state.toast = { text: '分数不足，无法购买燃料（需 120 分）', until: state.time + 2.5 };
     return false;
   }
   state.score -= WORLD.outpostRefuelCost;
-  ship.fuel = WORLD.fuelMax;
+  ship.fuel = ship.fuelMax;
   logEvent(state, `补给浮标加满燃料（-120 分）`);
   playDockChime();
   return true;
@@ -175,8 +192,9 @@ export function refuelAtOutpost(state) {
 export function repairAtStation(state) {
   const ship = state.ship;
   if (state.dockedAt !== 'station') return false;
-  if (ship.hull >= WORLD.hullMax) return false;
+  if (ship.hull >= WORLD.hullMax && state.shieldCharge >= 1) return false;
   ship.hull = WORLD.hullMax;
+  rechargeShield(state);
   logEvent(state, '曙光站船坞已修复船体');
   return true;
 }
