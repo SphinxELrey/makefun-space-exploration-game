@@ -7,6 +7,10 @@ import { distanceBetween, findBodyById } from './starmap.js';
 import { logDiscovery, logResourceCollected, logWarning, logEvent, logBanked } from './log.js';
 import { playScanPing, playDiscoveryChime, playCollectClink } from './audio.js';
 import { bankCargoAtStation, endExpedition } from './ship.js';
+import { tryRescueBeacon, stormActive } from './events.js';
+import { tryDeliverContract, onScanForContract, onCollectForContract } from './contracts.js';
+import { effectiveScanRange, effectiveScanCost } from './upgrades.js';
+import { radiationBonusFor } from './hazard.js';
 
 export function nearestBodyInRange(state, range) {
   let best = null;
@@ -24,9 +28,17 @@ export function nearestBodyInRange(state, range) {
 export function startScan(state) {
   if (state.mode !== 'play' || state.paused) return false;
   if (state.scan || state.collect) return false;
-  const body = nearestBodyInRange(state, WORLD.scanRange);
+  // E does double duty in v3: rescue a distress beacon first, then deliver
+  // a contract shipment, then the usual scan / collect.
+  if (tryRescueBeacon(state)) return true;
+  const body = nearestBodyInRange(state, effectiveScanRange(state));
+  if (body && tryDeliverContract(state, body)) return true;
   if (!body) {
     state.toast = { text: '附近没有可扫描的天体，靠近行星再按 E', until: state.time + 2 };
+    return false;
+  }
+  if (stormActive(state)) {
+    state.toast = { text: '太阳风暴中扫描仪失效，等风暴过去', until: state.time + 2 };
     return false;
   }
   if (body.scanned && !body.collected) {
@@ -36,11 +48,12 @@ export function startScan(state) {
     state.toast = { text: `${body.name} 已采集完毕`, until: state.time + 2 };
     return false;
   }
-  if (state.ship.fuel < WORLD.scanFuelCost) {
+  const scanCost = effectiveScanCost(state);
+  if (state.ship.fuel < scanCost) {
     state.toast = { text: '燃料不足，无法扫描', until: state.time + 2 };
     return false;
   }
-  state.ship.fuel -= WORLD.scanFuelCost;
+  state.ship.fuel -= scanCost;
   state.scan = { planetId: body.id, startedAt: state.time, duration: 1.4 };
   playScanPing();
   return true;
@@ -78,11 +91,14 @@ function completeScan(state, body) {
   state.discoveries += 1;
   state.planetsScanned += 1;
   state.scansDone += 1;
-  const discoveryPoints = 40 + body.tier * 60;
+  // Radiation-belt planets pay +50%: hull risk for score.
+  const bonus = radiationBonusFor(body);
+  const discoveryPoints = Math.round((40 + body.tier * 60) * bonus);
   state.score += discoveryPoints;
   const flavor = discoveryFlavor(body);
-  logDiscovery(state, `${body.name}（${body.sub}）`, `+${discoveryPoints} 分`);
+  logDiscovery(state, `${body.name}（${body.sub}）`, `+${discoveryPoints} 分${bonus > 1 ? '（辐射带 +50%）' : ''}`);
   logEvent(state, flavor);
+  onScanForContract(state, body);
   state.banner = {
     text: `★ 发现：${body.name}`,
     sub: `${body.sub} · ${body.resource} · +${discoveryPoints} 分`,
@@ -95,10 +111,13 @@ function completeScan(state, body) {
 
 function completeCollect(state, body) {
   body.collected = true;
-  state.cargoValue += body.value;
+  const bonus = radiationBonusFor(body);
+  const value = Math.round(body.value * bonus);
+  state.cargoValue += value;
   state.cargoUnits += 1;
-  logResourceCollected(state, body.resource, body.value);
-  state.toast = { text: `已采集 ${body.resource}（${body.value} 分），返航曙光站结算`, until: state.time + 3 };
+  logResourceCollected(state, body.resource, value);
+  onCollectForContract(state, body);
+  state.toast = { text: `已采集 ${body.resource}（${value} 分${bonus > 1 ? '，辐射带 +50%' : ''}），返航曙光站结算`, until: state.time + 3 };
   playCollectClink();
 }
 
