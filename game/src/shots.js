@@ -130,6 +130,11 @@ function setupCruiseScene(state) {
   markScanned(state, 'p4', true);
   markScanned(state, 'p5', false);
   placeShip(state, lava.x - 260, lava.y - 140, 0.45, 190, 110, true);
+  // v4 手感可见：满推（尾焰最长、速度线拉满）+ 刚撞完的余震。
+  state.thrustLevel = 1;
+  state.ship.thrustRamp = 1;
+  state.shakeMag = 5;
+  state.shakeUntil = SHOT_TIME + 0.3;
   placeTrail(state, lava.x - 620, lava.y - 330, lava.x - 260, lava.y - 140, 40);
   state.camera.x = lava.x - 120;
   state.camera.y = lava.y - 60;
