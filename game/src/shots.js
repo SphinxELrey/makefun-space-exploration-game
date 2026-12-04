@@ -60,8 +60,9 @@ export function setupShotScene(state, shot) {
 }
 
 function setupCoverScene(state) {
-  // The whole chart at a glance: home station, the ship just out, and a
-  // spread of planets across the frame with the full HUD and log visible.
+  // v5 封面重摆：飞船是主角——满推冲向铜环巨行星（环带巨行星是全图
+  // 最大的行星），尾焰 + 尾迹 + 速度线同框，船在画面左中、行星在右，
+  // 顶部只有小字标题，什么都不挡船。已扫 3 处，第 4 处正是目标铜环。
   state.mode = 'play';
   state.day = 6;
   state.score = 1240;
@@ -76,11 +77,16 @@ function setupCoverScene(state) {
   markScanned(state, 'p0', true);
   markScanned(state, 'p1', true);
   markScanned(state, 'p2', false);
-  markScanned(state, 'p3', false);
-  placeShip(state, -480, 220, -0.5, 60, -20, false);
-  state.camera.x = -300;
-  state.camera.y = 120;
-  state.target = 'p4';
+  // 铜环 p3 故意留作未扫描：航线正指着它，提示行也报它的距离。
+  const ringed = findBodyById(state.chart, 'p3');
+  placeShip(state, ringed.x - 340, ringed.y + 120, -0.34, 245, -87, true);
+  // v4 手感可见：满推（尾焰最长、速度线拉满）+ 长尾迹。
+  state.thrustLevel = 1;
+  state.ship.thrustRamp = 1;
+  placeTrail(state, ringed.x - 660, ringed.y + 233, ringed.x - 340, ringed.y + 120, 40);
+  state.camera.x = ringed.x - 180;
+  state.camera.y = ringed.y + 60;
+  state.target = 'p3';
   seedLog(state, [
     [1, 'info', '测绘者号离开曙光站，远征开始'],
     [2, 'discovery', '发现 青苔（苔原星） · +100 分'],
@@ -191,7 +197,10 @@ function setupDiscoveryScene(state) {
   for (const id of ['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']) markScanned(state, id, true);
   markScanned(state, 'p8', false);
   const ruins = findBodyById(state.chart, 'p8');
-  placeShip(state, ruins.x - 200, ruins.y + 90, -0.9, 40, -30, false);
+  // v5：飞船贴到扫描环边上（原来离行星太远，白船糊在亮星云里看不清），
+  // 再拖一条短尾迹，船一眼就能找到。
+  placeShip(state, ruins.x - 130, ruins.y + 60, -0.42, 40, -30, false);
+  placeTrail(state, ruins.x - 420, ruins.y + 170, ruins.x - 130, ruins.y + 60, 24);
   state.camera.x = ruins.x - 60;
   state.camera.y = ruins.y + 20;
   state.target = 'anomaly';
@@ -216,9 +225,12 @@ function setupDiscoveryScene(state) {
 
 function setupSummaryScene(state) {
   // The expedition's end: the settlement panel with the full log behind it.
+  // v5：结算数字严格自洽——扫描 2160（11 处发现按档位计分，方碑/幽光
+  // 在辐射带内 ×1.5）+ 货物 1450 + 合同 1090 + 救援 150 − 花费 0 = 4850，
+  // 与结算面板的分数明细逐行对得上。
   state.mode = 'summary';
   state.day = 24;
-  state.score = 7420;
+  state.score = 4850;
   state.cargoValue = 1450;
   state.cargoUnits = 5;
   state.discoveries = 11;
@@ -231,6 +243,7 @@ function setupSummaryScene(state) {
   state.shieldCharge = 1;
   state.contracts.completed = 3;
   state.contracts.earned = 1090;
+  state.scoreParts = { scan: 2160, cargo: 1450, rescue: 150, spent: 0 };
   for (const id of ['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9']) markScanned(state, id, true);
   markScanned(state, 'p10', false);
   placeShip(state, 150, 60, -Math.PI / 2, 0, 0, false);
@@ -240,7 +253,7 @@ function setupSummaryScene(state) {
   state.summary = {
     reason: 'returned',
     reasonText: '返航曙光站，远征完成',
-    finalScore: 7420,
+    finalScore: 4850,
     cargoValue: 1450,
     lostCargo: 0,
     discoveries: 11,
