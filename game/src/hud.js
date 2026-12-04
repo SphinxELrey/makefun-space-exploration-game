@@ -21,7 +21,8 @@ export function drawHud(ctx, state, now) {
   drawTitleStrip(ctx, state);
   drawShipStatusPanel(ctx, state);
   drawContractPanel(ctx, state);
-  if (state.dockedAt === 'station') drawShopPanel(ctx, state);
+  // v7：桌面端停靠即现商店；触屏上商店只在点了「商店」按钮后才现。
+  if (state.dockedAt === 'station' && (!touchActive() || state.shopOpen)) drawShopPanel(ctx, state);
   drawScorePanel(ctx, state);
   drawDiscoveryLogPanel(ctx, state);
   drawMinimap(ctx, state);
@@ -97,7 +98,11 @@ function drawContractPanel(ctx, state) {
     ctx.fillText(`奖励 ${offered.reward} 分`, x + 12, y + 62);
     ctx.fillStyle = MUTED;
     ctx.font = '11px "Segoe UI", sans-serif';
-    ctx.fillText(state.dockedAt === 'station' ? '按 T 接受这份合同' : '回曙光站按 T 接受', x + 12, y + 82);
+    // v7：触屏没有 T 键，改指下方的「合同」按钮。
+    const acceptHint = touchActive()
+      ? (state.dockedAt === 'station' ? '点下方「合同」按钮接受' : '回曙光站后点「合同」按钮接受')
+      : (state.dockedAt === 'station' ? '按 T 接受这份合同' : '回曙光站按 T 接受');
+    ctx.fillText(acceptHint, x + 12, y + 82);
   } else {
     ctx.fillStyle = MUTED;
     ctx.fillText('暂无合同——回曙光站看看。', x + 12, y + 42);
@@ -107,7 +112,7 @@ function drawContractPanel(ctx, state) {
 
 // Ship-upgrade shop, shown only while docked at Dawn Station.
 function drawShopPanel(ctx, state) {
-  const x = 16, y = 350, w = 250, h = 132;
+  const x = 16, y = 350, w = 250, h = 144;
   ctx.save();
   ctx.fillStyle = PANEL;
   roundPanel(ctx, x, y, w, h, 10); ctx.fill();
@@ -115,14 +120,15 @@ function drawShopPanel(ctx, state) {
   ctx.textAlign = 'left';
   ctx.font = 'bold 12px "Segoe UI", sans-serif';
   ctx.fillStyle = '#ffd166';
-  ctx.fillText('船坞改装 · 按 1 / 2 / 3 购买', x + 12, y + 18);
+  // v7：触屏没有 1 / 2 / 3 键，改指下方三个购买按钮。
+  ctx.fillText(touchActive() ? '船坞改装 · 点下方按钮购买' : '船坞改装 · 按 1 / 2 / 3 购买', x + 12, y + 18);
   let ly = y + 40;
   ctx.font = '12px "Segoe UI", sans-serif';
   for (const item of UPGRADES) {
     const owned = state.upgrades[item.id];
     const afford = state.score >= item.price;
     ctx.fillStyle = owned ? '#8ef2c8' : afford ? TEXT : MUTED;
-    ctx.fillText(`[${item.key}] ${item.name}`, x + 12, ly);
+    ctx.fillText(touchActive() ? item.name : `[${item.key}] ${item.name}`, x + 12, ly);
     ctx.textAlign = 'right';
     ctx.fillText(owned ? '已安装 ✓' : `${item.price} 分`, x + w - 12, ly);
     ctx.textAlign = 'left';
@@ -196,17 +202,20 @@ function drawShipStatusPanel(ctx, state) {
   ctx.fillText(`速度 ${speed} km/s · 飞行 ${Math.round(state.distanceFlown / 1000)}k km`, x + 12, y + 96);
   const owned = ownedUpgradeNames(state);
   ctx.fillStyle = owned.length > 0 ? '#8ef2c8' : MUTED;
-  ctx.fillText(`改装：${owned.length > 0 ? owned.join(' · ') : '无（回站按 1/2/3 购买）'}`, x + 12, y + 114);
+  // v7：触屏没有 1 / 2 / 3 键，改指「商店」按钮。
+  ctx.fillText(`改装：${owned.length > 0 ? owned.join(' · ') : (touchActive() ? '无（回站后点「商店」购买）' : '无（回站按 1/2/3 购买）')}`, x + 12, y + 114);
   if (state.upgrades.shield) {
     ctx.fillStyle = state.shieldCharge > 0 ? '#50c8ff' : MUTED;
-    ctx.fillText(state.shieldCharge > 0 ? '护盾：已充能 ●' : '护盾：待充能（回站按 F 修复）', x + 12, y + 130);
+    // v7：触屏没有 F 键，待充能时不再教按 F。
+    ctx.fillText(state.shieldCharge > 0 ? '护盾：已充能 ●' : (touchActive() ? '护盾：待充能' : '护盾：待充能（回站按 F 修复）'), x + 12, y + 130);
   }
   if (state.inRadiation) {
     ctx.fillStyle = '#dc82ff';
     ctx.fillText('⚠ 辐射带：船体 -1.2/秒 · 收益 +50%', x + 12, y + 146);
   } else if (state.dockedAt) {
     ctx.fillStyle = '#8ef2c8';
-    ctx.fillText(state.dockedAt === 'station' ? '● 已停靠曙光站（加油/修理中）' : '● 已停靠补给浮标（按 F 加油）', x + 12, y + 146);
+    // v7：触屏没有 F 键，浮标加油改指下方「加油」按钮。
+    ctx.fillText(state.dockedAt === 'station' ? '● 已停靠曙光站（加油/修理中）' : (touchActive() ? '● 已停靠补给浮标（点下方「加油」加满）' : '● 已停靠补给浮标（按 F 加油）'), x + 12, y + 146);
   }
   ctx.restore();
 }
@@ -426,15 +435,17 @@ function drawProximityPrompt(ctx, state) {
   const ship = state.ship;
   const station = state.chart.station;
   if (distanceBetween(ship.x, ship.y, station.x, station.y) < WORLD.dockRange) {
+    // v7：触屏没有 T / 1 / 2 / 3 键，改指下方「合同」「商店」按钮。
     drawPromptLine(ctx, touchActive()
-      ? '已停靠曙光站 · 燃料与船体自动恢复 · 按 R 返航结算'
+      ? '已停靠曙光站 · 燃料与船体自动恢复 · 点「合同」接任务 · 点「商店」买改装'
       : '已停靠曙光站 · 燃料与船体自动恢复 · 按 T 接合同 · 按 1/2/3 买改装 · 按 R 返航结算');
     return;
   }
   for (const out of state.chart.outposts) {
     if (distanceBetween(ship.x, ship.y, out.x, out.y) < WORLD.dockRange) {
+      // v7：触屏没有 F 键，改指下方「加油」按钮。
       drawPromptLine(ctx, touchActive()
-        ? `已停靠 ${out.name} · 加油需键盘按 F（120 分加满）`
+        ? `已停靠 ${out.name} · 点下方「加油」加满燃料（120 分）`
         : `已停靠 ${out.name} · 按 F 加油（120 分加满）`);
       return;
     }
@@ -655,7 +666,28 @@ function drawHelpOverlay(ctx, state) {
   ctx.font = '13px "Segoe UI", sans-serif';
   ctx.fillStyle = TEXT;
   ctx.fillText('30 天窗口 · 扫描 12 颗行星 + 神秘信号 · 燃料决定你能走多远', WORLD.width / 2, y + 106);
-  const sections = [
+  // v7：触屏版规则——不再教 T / 1 / 2 / 3 / F / P / M 这些不存在的键，
+  // 全部改指触屏按钮（方向键、E、R、「合同」「商店」「加油」）。
+  const sections = touchActive() ? [
+    ['◆ 飞 行', [
+      '左下方向键：推进（耗燃料，滑行免费）',
+      '点选行星：设定航线，显示距离与燃料估算',
+      '靠近行星点右下 E：扫描发现，再点 E 登陆采集',
+      '燃料耗尽会漂流求救，船体归零会损毁——都丢货物',
+    ]],
+    ['◆ 生 存', [
+      '回曙光站：免费加油、修船、结算货物',
+      '补给浮标：点「加油」120 分加满一次燃料',
+      '越远的地方奖励越好，但要算好回程的油',
+      '点右下 R：返航结算',
+    ]],
+    ['◆ 进 阶', [
+      '合同：停靠曙光站后点「合同」接合同，送货/测绘/采集拿奖励',
+      '改装：停靠曙光站后点「商店」，再点下方按钮购买',
+      '辐射带：外环紫色环带内船体持续受损，但扫描收益 +50%',
+      '随机事件：太阳风暴（耗油翻倍、禁扫描）、求救信号（点 E 救援）、海盗伏击',
+    ]],
+  ] : [
     ['◆ 飞 行', [
       'WASD / 方向键：推进（耗燃料，滑行免费）',
       '鼠标点选行星：设定航线，显示距离与燃料估算',
@@ -700,7 +732,7 @@ function drawHelpOverlay(ctx, state) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd166';
   ctx.font = 'bold 14px "Segoe UI", sans-serif';
-  ctx.fillText('按任意键开始测绘', WORLD.width / 2, by + 22);
+  ctx.fillText(touchActive() ? '点任意处开始测绘' : '按任意键开始测绘', WORLD.width / 2, by + 22);
   ctx.globalAlpha = 1;
   ctx.restore();
 }
