@@ -7,6 +7,7 @@ import { applyThrustInput, updateShipPhysics, checkAsteroidCollisions, checkDock
 import { startScan, updateScanAndCollect, tryBankAndReturn } from './scan.js';
 import { drawScene } from './render.js';
 import { drawHud } from './hud.js';
+import { loadAssets } from './assets.js';
 import { setupShotScene, SHOT_TIME } from './shots.js';
 import { ensureAudioContext, setMuted, playClick } from './audio.js';
 import { logInfo } from './log.js';
@@ -192,11 +193,22 @@ function boot() {
   window.addEventListener('keyup', handleKeyUp);
   canvas.addEventListener('click', handleCanvasClick);
   if (shot > 0) {
-    // Screenshot scene: set the state, draw one frozen frame, never simulate.
+    // Screenshot scene: wait for the photo assets (bounded wait), then draw
+    // one frozen frame and never simulate. On timeout the scene still
+    // renders with the v1 code-drawn fallback art.
     setupShotScene(state, shot);
-    render(SHOT_TIME);
     document.title = `星图测绘员 · 截图 ${shot}`;
+    let shotDone = false;
+    const finishShot = () => {
+      if (shotDone) return;
+      shotDone = true;
+      render(SHOT_TIME);
+      window.__starlightAssetsDone = true;
+    };
+    loadAssets().then(finishShot, finishShot);
+    setTimeout(finishShot, 4000);
   } else {
+    loadAssets().then(() => { window.__starlightAssetsDone = true; });
     window.requestAnimationFrame(frame);
   }
   // Test and automation hook: read-only access to the live state.
