@@ -70,8 +70,9 @@ export function createInitialState() {
     particles: [],     // thrust sparks and scan motes
     trail: [],         // fading ship trail points
     flashes: [],       // damage / event flashes {until, color}
-    // v4 — 手感：屏幕震动、推进强度（0..1，平滑跟随推力）。
-    shakeMag: 0,
+    // v5 — 分数明细：扫描 / 入库货物 / 救援 / 花费四项之和恒等于最终分
+    // （合同奖励另由 contracts.earned 记），结算画面按这四项列明细。
+    scoreParts: { scan: 0, cargo: 0, rescue: 0, spent: 0 },
     shakeUntil: 0,
     thrustLevel: 0,
     summary: null,     // filled when the expedition ends {reason, ...}
