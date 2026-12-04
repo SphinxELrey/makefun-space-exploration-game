@@ -10,6 +10,7 @@ import { contractProgressText, contractTargetBody } from './contracts.js';
 import { UPGRADES, ownedUpgradeNames } from './upgrades.js';
 import { eventCountdown, pirateDistance, stormWarning } from './events.js';
 import { RADIATION_INNER, RADIATION_OUTER } from './hazard.js';
+import { drawTouchControls, touchActive } from './touch.js';
 
 const PANEL = 'rgba(6, 12, 30, 0.78)';
 const PANEL_EDGE = 'rgba(120, 160, 255, 0.35)';
@@ -29,6 +30,7 @@ export function drawHud(ctx, state, now) {
   drawBanner(ctx, state, now);
   drawToast(ctx, state, now);
   drawProximityPrompt(ctx, state);
+  drawTouchControls(ctx, state);
   if (state.mode === 'summary') drawSummaryScreen(ctx, state, now);
   if (state.mode === 'gameover') drawGameOverScreen(ctx, state, now);
   if (state.paused && state.mode === 'play') drawPausedOverlay(ctx, state);
@@ -365,7 +367,9 @@ function drawControlsHint(ctx, state) {
   ctx.textAlign = 'center';
   ctx.font = '12px "Segoe UI", sans-serif';
   ctx.fillStyle = 'rgba(200, 215, 245, 0.85)';
-  const hint = 'WASD / 方向键 推进 · 鼠标点选目标设航线 · E 扫描 / 采集 · T 接合同 · 1/2/3 买改装 · F 浮标加油 · R 返航结算 · P 暂停 · M 静音';
+  const hint = touchActive()
+    ? '触屏：按住 ◀ ▲ ▼ ▶ 推进，松开即停 · E 扫描 / 采集 · R 返航结算 · 点行星设航线'
+    : 'WASD / 方向键 推进 · 鼠标点选目标设航线 · E 扫描 / 采集 · T 接合同 · 1/2/3 买改装 · F 浮标加油 · R 返航结算 · P 暂停 · M 静音';
   ctx.fillText(hint, WORLD.width / 2, WORLD.height - 12);
   ctx.restore();
 }
