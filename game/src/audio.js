@@ -59,6 +59,72 @@ export function playThrustHum() {
   playTone(90, 0.12, 'sawtooth', 0.12, 70);
 }
 
+// v4 推进轰鸣：一条常驻的锯齿波 + 低通，音量和音高跟推进强度走。
+// 点火时渐起、松键时渐落，比每帧零星的 hum 更像引擎。
+let roarOsc = null;
+let roarGain = null;
+let roarFilter = null;
+
+export function updateThrustRoar(level) {
+  const ctx = ensureAudioContext();
+  if (!ctx || !masterGain) return;
+  try {
+    if (ctx.state === 'suspended') void ctx.resume();
+    if (!roarOsc) {
+      roarOsc = ctx.createOscillator();
+      roarOsc.type = 'sawtooth';
+      roarOsc.frequency.value = 55;
+      roarFilter = ctx.createBiquadFilter();
+      roarFilter.type = 'lowpass';
+      roarFilter.frequency.value = 320;
+      roarGain = ctx.createGain();
+      roarGain.gain.value = 0;
+      roarOsc.connect(roarFilter);
+      roarFilter.connect(roarGain);
+      roarGain.connect(masterGain);
+      roarOsc.start();
+    }
+    const t = ctx.currentTime;
+    roarGain.gain.setTargetAtTime(level * 0.11, t, 0.08);
+    roarOsc.frequency.setTargetAtTime(55 + level * 60, t, 0.1);
+    roarFilter.frequency.setTargetAtTime(280 + level * 500, t, 0.1);
+  } catch (err) {
+    // Sound is garnish; a failure must never break the game.
+  }
+}
+
+// 撞击闷响：低频正弦 160→50 Hz 滑落，力度越大越响。
+export function playHitThud(strength) {
+  playTone(160, 0.2, 'sine', 0.22 + 0.3 * (strength || 0.5), 50);
+  playTone(70, 0.16, 'triangle', 0.25, 45);
+}
+
+// 扫描成功：两声清亮的上行正弦，短促不吵。
+export function playScanSuccess() {
+  playTone(880, 0.14, 'sine', 0.4, 1174);
+  window.setTimeout(() => playTone(1174, 0.22, 'sine', 0.4, 1568), 90);
+}
+
+// 采集入舱：叮—咚两声，低八度收尾。
+export function playCollectDing() {
+  playTone(1318, 0.1, 'triangle', 0.35);
+  window.setTimeout(() => playTone(987, 0.18, 'triangle', 0.35), 80);
+}
+
+// 合同完成：四音上行小琶音，庆祝但不刺耳。
+export function playContractFanfare() {
+  const notes = [523, 659, 784, 1046];
+  notes.forEach((freq, i) => {
+    window.setTimeout(() => playTone(freq, i === 3 ? 0.4 : 0.16, 'triangle', 0.42), i * 110);
+  });
+}
+
+// 风暴警告：两声低鸣警笛（440↔330 方波，音量压低），只响一次。
+export function playStormSiren() {
+  playTone(440, 0.22, 'square', 0.16, 330);
+  window.setTimeout(() => playTone(440, 0.22, 'square', 0.16, 330), 300);
+}
+
 export function playAlarm() {
   playTone(220, 0.22, 'square', 0.3, 180);
   window.setTimeout(() => playTone(220, 0.22, 'square', 0.3, 180), 260);
