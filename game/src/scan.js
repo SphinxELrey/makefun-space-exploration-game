@@ -95,6 +95,7 @@ function completeScan(state, body) {
   const bonus = radiationBonusFor(body);
   const discoveryPoints = Math.round((40 + body.tier * 60) * bonus);
   state.score += discoveryPoints;
+  state.scoreParts.scan += discoveryPoints; // v5 结算明细：扫描发现分
   const flavor = discoveryFlavor(body);
   logDiscovery(state, `${body.name}（${body.sub}）`, `+${discoveryPoints} 分${bonus > 1 ? '（辐射带 +50%）' : ''}`);
   logEvent(state, flavor);
