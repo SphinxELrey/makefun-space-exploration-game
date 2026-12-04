@@ -11,6 +11,10 @@ import { loadAssets } from './assets.js';
 import { setupShotScene, SHOT_TIME } from './shots.js';
 import { ensureAudioContext, setMuted, playClick } from './audio.js';
 import { logInfo } from './log.js';
+import { updateEvents } from './events.js';
+import { updateHazard } from './hazard.js';
+import { offerContract, acceptContract } from './contracts.js';
+import { buyUpgrade, UPGRADES } from './upgrades.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -18,6 +22,7 @@ const ctx = canvas.getContext('2d');
 const state = createInitialState();
 state.chart = buildStarChart(state.seed);
 state.planetsTotal = state.chart.planets.length + 1;
+offerContract(state);
 logInfo(state, '测绘者号离开曙光站，远征开始');
 logInfo(state, '按任意键查看操作说明，或直接起飞');
 
@@ -60,6 +65,8 @@ function update(dt) {
     applyThrustInput(state, keys, dt);
     updateShipPhysics(state, dt);
     updateScanAndCollect(state);
+    updateEvents(state, dt);
+    updateHazard(state, dt);
     checkAsteroidCollisions(state);
     checkDocking(state);
     updateCamera(dt);
@@ -94,6 +101,7 @@ function restartExpedition() {
   fresh.muted = state.muted;
   Object.assign(state, fresh);
   state.chart = buildStarChart(state.seed);
+  offerContract(state);
   logInfo(state, '测绘者号再次离开曙光站，远征开始');
   state.showHelp = true;
 }
@@ -173,6 +181,15 @@ function handleKeyDown(event) {
   }
   if (key === 'e' && state.mode === 'play') {
     startScan(state);
+    return;
+  }
+  if (key === 't' && state.mode === 'play') {
+    acceptContract(state);
+    return;
+  }
+  if (['1', '2', '3'].includes(key) && state.mode === 'play') {
+    const item = UPGRADES.find((u) => u.key === key);
+    if (item) buyUpgrade(state, item.id);
     return;
   }
   if (key === 'f' && state.mode === 'play') {
