@@ -1,7 +1,10 @@
 // touch.js — 手机触屏操控：左下方向键 + 右下 E / R。
 // 方向键按住连续推进、松开即停；每个触点单独跟踪，多指可同时按
-// （比如同时按住上和左斜飞）；手指滑出按钮、抬起、取消、窗口失焦
-// 都会立刻松键，绝不粘住。按钮只在第一次触摸（或 ?touch=1）后出现。
+// （比如同时按住上和左斜飞）；手指抬起、取消、窗口失焦都会立刻
+// 松键，绝不粘住。C 线：手指在两键之间的死区里短暂保持原键——
+// 斜滑切键不断推，滑出键外 30 px 以上才松开；否则一次斜滑就会
+// 把整根手指废掉（旧代码一进死区就删映射，后面的滑动全不认）。
+// 按钮只在第一次触摸（或 ?touch=1）后出现。
 
 // v7 情境按钮：停靠时才出现的大圆钮，点一下触发一次动作——
 // 停靠曙光站：下方出现「合同」（同 T 键，接下一份合同）和「商店」
@@ -100,14 +103,24 @@ export function touchPressedIds() {
   return pressed;
 }
 
-// 屏幕坐标换算到画布坐标后命中按钮；main.js 的点击选目标也要先过这里。
-// 传 state 才能命中情境钮（不传时只按常驻键算）。
-export function hitTouchButton(canvas, clientX, clientY, state) {
-  if (!touchActive()) return null;
+// 屏幕坐标换算到画布坐标（1280×720 空间）。
+function canvasPoint(canvas, clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return null;
-  const x = ((clientX - rect.left) / rect.width) * 1280;
-  const y = ((clientY - rect.top) / rect.height) * 720;
+  return { x: ((clientX - rect.left) / rect.width) * 1280, y: ((clientY - rect.top) / rect.height) * 720 };
+}
+
+// 屏幕坐标换算到画布坐标后命中按钮；main.js 的点击选目标也要先过这里。
+// 传 state 才能命中情境钮（不传时只按常驻键算）。
+// pad 是命中半径余量：点按用 6（准），手指滑动切键用 16——方向键
+// 之间本来有约 38 px 的死区，滑对角线会断一下推力，余量放大后
+// 死区只剩约 19 px，拇指一滑就切过去不断推。
+export function hitTouchButton(canvas, clientX, clientY, state, pad = 6) {
+  if (!touchActive()) return null;
+  const p = canvasPoint(canvas, clientX, clientY);
+  if (!p) return null;
+  const x = p.x;
+  const y = p.y;
   // v8：结算/失败画面常驻键不画也不应响应，只判重开钮。
   if (state && (state.mode === 'summary' || state.mode === 'gameover')) {
     return hitRestartButton(state, x, y);
@@ -115,7 +128,7 @@ export function hitTouchButton(canvas, clientX, clientY, state) {
   for (const b of visibleTouchButtons(state)) {
     const dx = x - b.x;
     const dy = y - b.y;
-    if (dx * dx + dy * dy <= (b.r + 6) * (b.r + 6)) return b;
+    if (dx * dx + dy * dy <= (b.r + pad) * (b.r + pad)) return b;
   }
   // 结算/失败画面的重开钮是矩形，单独判。
   return hitRestartButton(state, x, y);
@@ -163,16 +176,26 @@ export function setupTouch(canvas, keys, actions, state) {
   canvas.addEventListener('pointermove', (event) => {
     if (!pointerMap.has(event.pointerId)) return;
     const oldId = pointerMap.get(event.pointerId);
-    const button = hitTouchButton(canvas, event.clientX, event.clientY, state);
+    const button = hitTouchButton(canvas, event.clientX, event.clientY, state, 16);
     if (button && button.id === oldId) return;
     const old = findTouchButton(oldId, state);
-    if (old) releaseButton(old, keys);
-    if (button) {
-      pointerMap.set(event.pointerId, button.id);
-      pressButton(button, keys, actions);
-    } else {
+    if (!button) {
+      // C 线：滑进死区先别松——手指还在原键 30 px 内就保持原键，
+      // 斜滑不断推；滑远了才算真的离开，松键并结束这次触摸。
+      const p = canvasPoint(canvas, event.clientX, event.clientY);
+      if (old && p) {
+        const dx = p.x - old.x;
+        const dy = p.y - old.y;
+        const keep = (old.r || 27) + 30;
+        if (dx * dx + dy * dy <= keep * keep) return;
+      }
+      if (old) releaseButton(old, keys);
       pointerMap.delete(event.pointerId);
+      return;
     }
+    if (old) releaseButton(old, keys);
+    pointerMap.set(event.pointerId, button.id);
+    pressButton(button, keys, actions);
   });
 
   const releasePointer = (event) => {
@@ -199,18 +222,28 @@ export function setupTouch(canvas, keys, actions, state) {
 
 // 触屏按钮画在 HUD 最上层：半透明圆钮，按下时亮起 + 加粗描边。
 // 情境钮和常驻键一起画，都是同一套按下态。
+// C 线：按下态再明确一级——圆钮放大 4 px、描边加到 4 px、外面再
+// 套一圈金色光环，拇指盖住半个钮也能一眼看出按住了。
 export function drawTouchControls(ctx, state) {
   if (!touchActive() || state.mode !== 'play') return;
   ctx.save();
   for (const b of visibleTouchButtons(state)) {
     const down = pressed.has(b.id);
+    const r = down ? b.r + 4 : b.r;
     ctx.beginPath();
-    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
     ctx.fillStyle = down ? 'rgba(120, 180, 255, 0.6)' : 'rgba(10, 20, 50, 0.55)';
     ctx.fill();
-    ctx.lineWidth = down ? 3 : 2;
+    ctx.lineWidth = down ? 4 : 2;
     ctx.strokeStyle = down ? '#ffd166' : 'rgba(140, 180, 255, 0.55)';
     ctx.stroke();
+    if (down) {
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r + 5, 0, Math.PI * 2);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.5)';
+      ctx.stroke();
+    }
     ctx.fillStyle = down ? '#0a1030' : 'rgba(230, 238, 255, 0.92)';
     ctx.font = 'bold 24px "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
