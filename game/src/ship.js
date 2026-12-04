@@ -244,6 +244,12 @@ export function refuelAtOutpost(state) {
   state.score -= WORLD.outpostRefuelCost;
   state.scoreParts.spent += WORLD.outpostRefuelCost; // v5 结算明细：花掉的分
   ship.fuel = ship.fuelMax;
+  // 漂流中在浮标加满油也要解除漂流：否则 6 秒倒计时照常结束远征。
+  if (ship.drifting) {
+    ship.drifting = false;
+    ship.driftClock = 0;
+    logEvent(state, '补给浮标加满燃料，漂流解除。');
+  }
   logEvent(state, `补给浮标加满燃料（-120 分）`);
   playDockChime();
   return true;
