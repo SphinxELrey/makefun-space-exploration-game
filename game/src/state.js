@@ -43,10 +43,19 @@ export function createInitialState() {
     scansDone: 0,
     ship: {
       x: 150, y: 60, vx: 0, vy: 0, angle: -Math.PI / 2,
-      fuel: WORLD.fuelMax, hull: WORLD.hullMax,
+      fuel: WORLD.fuelMax, fuelMax: WORLD.fuelMax, hull: WORLD.hullMax,
       thrusting: false, thrustDir: 0,
       invulnerableUntil: 0, drifting: false, driftClock: 0,
     },
+    // v3 — 合同、改装、事件、辐射带。
+    contracts: { offered: null, active: null, completed: 0, earned: 0 },
+    upgrades: { tank: false, scanner: false, shield: false },
+    shieldCharge: 0,
+    event: null,       // 随机事件 {kind, phase, ...}
+    nextEventDay: 4,   // 下一次随机事件到来的航行日
+    pirate: null,      // 追击中的海盗船 {x, y, vx, vy, hitAt}
+    beacon: null,      // 求救信标 {x, y, expiresDay}
+    inRadiation: false,
     camera: { x: 0, y: 0 },
     chart: null,       // built by starmap.js: planets, station, outposts, belt, nebulae, stars
     target: null,      // planet id the pilot clicked
@@ -77,7 +86,8 @@ export function addScore(state, points, why) {
 }
 
 export function fuelPercent(state) {
-  return Math.max(0, state.ship.fuel) / WORLD.fuelMax;
+  const max = state.ship.fuelMax || WORLD.fuelMax;
+  return Math.max(0, state.ship.fuel) / max;
 }
 
 export function hullPercent(state) {
