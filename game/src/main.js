@@ -228,6 +228,9 @@ function boot() {
     contract: () => { ensureAudioContext(); if (state.showHelp) { state.showHelp = false; return; } if (state.mode === 'play') acceptContract(state); },
     shop: () => { ensureAudioContext(); if (state.showHelp) { state.showHelp = false; return; } if (state.mode === 'play' && state.dockedAt === 'station') { state.shopOpen = !state.shopOpen; playClick(); } },
     refuel: () => { ensureAudioContext(); if (state.showHelp) { state.showHelp = false; return; } if (state.mode === 'play') refuelAtOutpost(state); },
+    // v8：修理（同 F，站内修船 + 护盾充能）与结算/失败重开（同 R）。
+    repair: () => { ensureAudioContext(); if (state.showHelp) { state.showHelp = false; return; } if (state.mode === 'play') repairAtStation(state); },
+    restart: () => { ensureAudioContext(); if (state.mode === 'summary' || state.mode === 'gameover') restartExpedition(); },
     buy: (id) => { ensureAudioContext(); if (state.showHelp) { state.showHelp = false; return; } if (state.mode === 'play') buyUpgrade(state, id); },
   }, state);
   if (shot > 0) {
