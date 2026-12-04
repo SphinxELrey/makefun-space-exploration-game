@@ -7,9 +7,10 @@ export const WORLD = {
   mapRadius: 5200,
   fuelMax: 100,
   hullMax: 100,
-  thrustAccel: 150,
-  maxSpeed: 330,
+  thrustAccel: 190,
+  maxSpeed: 360,
   drag: 0.12,
+  coastDrag: 0.85,
   thrustFuelPerSecond: 5.5,
   scanFuelCost: 3,
   scanRange: 190,
@@ -44,7 +45,7 @@ export function createInitialState() {
     ship: {
       x: 150, y: 60, vx: 0, vy: 0, angle: -Math.PI / 2,
       fuel: WORLD.fuelMax, fuelMax: WORLD.fuelMax, hull: WORLD.hullMax,
-      thrusting: false, thrustDir: 0,
+      thrusting: false, thrustDir: 0, thrustRamp: 0,
       invulnerableUntil: 0, drifting: false, driftClock: 0,
     },
     // v3 — 合同、改装、事件、辐射带。
@@ -69,6 +70,10 @@ export function createInitialState() {
     particles: [],     // thrust sparks and scan motes
     trail: [],         // fading ship trail points
     flashes: [],       // damage / event flashes {until, color}
+    // v4 — 手感：屏幕震动、推进强度（0..1，平滑跟随推力）。
+    shakeMag: 0,
+    shakeUntil: 0,
+    thrustLevel: 0,
     summary: null,     // filled when the expedition ends {reason, ...}
     gameOverReason: '',
     shotMode: 0,       // 0 = normal play, 1..4 = frozen screenshot scene
