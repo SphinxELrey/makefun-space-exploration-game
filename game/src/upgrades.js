@@ -63,6 +63,7 @@ export function buyUpgrade(state, id) {
     return false;
   }
   state.score -= item.price;
+  state.scoreParts.spent += item.price; // v5 结算明细：改装花掉的分
   state.upgrades[item.id] = true;
   if (item.id === 'tank') {
     state.ship.fuelMax = TANK_FUEL_MAX;
