@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>星图测绘员 · Starlight Cartographer</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #04060f;
+    overflow: hidden;
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  #wrap {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(1200px 700px at 50% 40%, #0a1030 0%, #04060f 70%);
+  }
+  canvas {
+    display: block;
+    background: #04060f;
+    box-shadow: 0 0 60px rgba(80, 120, 255, 0.25), 0 0 0 1px rgba(120, 160, 255, 0.18);
+  }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="game" width="1280" height="720"></canvas></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
