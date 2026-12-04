@@ -6,11 +6,13 @@
 // 坐标按 1280×720 的画布空间写，命中检测时按实际显示尺寸换算。
 // 按钮特意做大：手机上画布按宽缩放约 0.3 倍，44 px 半径的键在屏上
 // 仍有约 27 px 直径，E / R 58 px 半径约 35 px 直径，防误触。
+// v6: 方向键组右移 190——原来左/下两键压在左下角星图上，星图
+// 被挡住一半，键底下还穿着底行提示字。
 export const TOUCH_BUTTONS = [
-  { id: 'up', key: 'arrowup', x: 150, y: 476, r: 44, label: '▲' },
-  { id: 'left', key: 'arrowleft', x: 56, y: 578, r: 44, label: '◀' },
-  { id: 'down', key: 'arrowdown', x: 150, y: 674, r: 44, label: '▼' },
-  { id: 'right', key: 'arrowright', x: 244, y: 578, r: 44, label: '▶' },
+  { id: 'up', key: 'arrowup', x: 340, y: 476, r: 44, label: '▲' },
+  { id: 'left', key: 'arrowleft', x: 246, y: 578, r: 44, label: '◀' },
+  { id: 'down', key: 'arrowdown', x: 340, y: 674, r: 44, label: '▼' },
+  { id: 'right', key: 'arrowright', x: 434, y: 578, r: 44, label: '▶' },
   { id: 'scan', action: 'scan', x: 1092, y: 592, r: 58, label: 'E', sub: '扫描' },
   { id: 'return', action: 'return', x: 1216, y: 592, r: 58, label: 'R', sub: '返航' },
 ];
