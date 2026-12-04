@@ -275,18 +275,34 @@ function wrapLogText(ctx, text, maxWidth) {
   let current = '';
   for (const ch of text) {
     if (ctx.measureText(current + ch).width > maxWidth && current.length > 0) {
-      lines.push(current);
-      current = ch;
+      // v6: 别把数字从中间劈开（"+280 分" 劈成 "+28 / 0 分" 没法读）——
+      // 行尾若是一串数字（连同前面的 + 号），整个挪到下一行开头。
+      const run = current.match(/\+\d*$/);
+      if (run && run[0].length > 0 && /\d/.test(ch) && current.length - run[0].length > 0) {
+        lines.push(current.slice(0, current.length - run[0].length));
+        current = run[0] + ch;
+      } else {
+        lines.push(current);
+        current = ch;
+      }
     } else {
       current += ch;
     }
   }
   if (current) lines.push(current);
-  // Never leave a single orphan character on the last line.
+  // Never leave a single orphan character on the last line. If the
+  // previous line ends in a number, move the whole token (+280) rather
+  // than one digit — stealing a single digit would split the score.
   while (lines.length > 1 && lines[lines.length - 1].trim().length < 2 && lines[lines.length - 2].length > 1) {
     const prev = lines[lines.length - 2];
-    lines[lines.length - 1] = prev.slice(-1) + lines[lines.length - 1];
-    lines[lines.length - 2] = prev.slice(0, -1);
+    const run = prev.match(/\+?\d+$/);
+    if (run && prev.length - run[0].length > 0) {
+      lines[lines.length - 1] = run[0] + lines[lines.length - 1];
+      lines[lines.length - 2] = prev.slice(0, prev.length - run[0].length);
+    } else {
+      lines[lines.length - 1] = prev.slice(-1) + lines[lines.length - 1];
+      lines[lines.length - 2] = prev.slice(0, -1);
+    }
   }
   return lines.slice(0, 2);
 }
@@ -363,13 +379,14 @@ function drawMinimap(ctx, state) {
 }
 
 function drawControlsHint(ctx, state) {
+  // v6: 触屏上方向键与 E/R 按钮本身就是说明，底行按键提示不再画——
+  // 它原来会从 ▼ 键底下穿过去。
+  if (touchActive()) return;
   ctx.save();
   ctx.textAlign = 'center';
   ctx.font = '12px "Segoe UI", sans-serif';
   ctx.fillStyle = 'rgba(200, 215, 245, 0.85)';
-  const hint = touchActive()
-    ? '触屏：按住 ◀ ▲ ▼ ▶ 推进，松开即停 · E 扫描 / 采集 · R 返航结算 · 点行星设航线'
-    : 'WASD / 方向键 推进 · 鼠标点选目标设航线 · E 扫描 / 采集 · T 接合同 · 1/2/3 买改装 · F 浮标加油 · R 返航结算 · P 暂停 · M 静音';
+  const hint = 'WASD / 方向键 推进 · 鼠标点选目标设航线 · E 扫描 / 采集 · T 接合同 · 1/2/3 买改装 · F 浮标加油 · R 返航结算 · P 暂停 · M 静音';
   ctx.fillText(hint, WORLD.width / 2, WORLD.height - 12);
   ctx.restore();
 }
@@ -409,12 +426,16 @@ function drawProximityPrompt(ctx, state) {
   const ship = state.ship;
   const station = state.chart.station;
   if (distanceBetween(ship.x, ship.y, station.x, station.y) < WORLD.dockRange) {
-    drawPromptLine(ctx, '已停靠曙光站 · 燃料与船体自动恢复 · 按 T 接合同 · 按 1/2/3 买改装 · 按 R 返航结算');
+    drawPromptLine(ctx, touchActive()
+      ? '已停靠曙光站 · 燃料与船体自动恢复 · 按 R 返航结算'
+      : '已停靠曙光站 · 燃料与船体自动恢复 · 按 T 接合同 · 按 1/2/3 买改装 · 按 R 返航结算');
     return;
   }
   for (const out of state.chart.outposts) {
     if (distanceBetween(ship.x, ship.y, out.x, out.y) < WORLD.dockRange) {
-      drawPromptLine(ctx, `已停靠 ${out.name} · 按 F 加油（120 分加满）`);
+      drawPromptLine(ctx, touchActive()
+        ? `已停靠 ${out.name} · 加油需键盘按 F（120 分加满）`
+        : `已停靠 ${out.name} · 按 F 加油（120 分加满）`);
       return;
     }
   }
@@ -431,10 +452,19 @@ function drawProximityPrompt(ctx, state) {
   } else if (best) {
     const hint = nearestUnscannedHint(state);
     if (hint) {
+      // v6: 航线正指着同一颗星、且航线标签已在屏内时，提示行不再
+      // 把同一串距离/燃料重复报一遍；目标在屏外时仍由提示行报数。
+      if (hint.body.id === state.target && routeLabelOnScreen(state, hint.body)) return;
       const need = fuelEstimateForLeg(hint.dist);
       drawPromptLine(ctx, `最近未扫描：${hint.body.name} · ${hint.dist} km · 约需燃料 ${need}`, true);
     }
   }
+}
+
+function routeLabelOnScreen(state, body) {
+  const midX = (state.ship.x + body.x) / 2 - state.camera.x + WORLD.width / 2;
+  const midY = (state.ship.y + body.y) / 2 - state.camera.y + WORLD.height / 2;
+  return midX > 40 && midX < WORLD.width - 40 && midY > 40 && midY < WORLD.height - 40;
 }
 
 function drawPromptLine(ctx, text, dim) {
