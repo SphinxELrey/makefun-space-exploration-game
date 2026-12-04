@@ -542,6 +542,12 @@ function drawShip(ctx, state, now) {
   const ship = state.ship;
   ctx.save();
   ctx.translate(s.x, s.y);
+  // v6: 船身下垫一圈暗色光晕——白船身在亮星云前也不再糊成一片。
+  const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 46);
+  halo.addColorStop(0, 'rgba(4, 8, 20, 0.55)');
+  halo.addColorStop(1, 'rgba(4, 8, 20, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(0, 0, 46, 0, Math.PI * 2); ctx.fill();
   // Low-fuel blink.
   if (ship.fuel <= 12 && Math.sin(now * 6) > 0) {
     ctx.strokeStyle = 'rgba(255, 80, 60, 0.8)';
