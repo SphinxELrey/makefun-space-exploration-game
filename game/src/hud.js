@@ -6,6 +6,10 @@ import { WORLD, fuelPercent, hullPercent } from './state.js';
 import { nearestUnscannedHint } from './scan.js';
 import { distanceBetween, fuelEstimateForLeg } from './starmap.js';
 import { LOG_KINDS, recentLogEntries } from './log.js';
+import { contractProgressText, contractTargetBody } from './contracts.js';
+import { UPGRADES, ownedUpgradeNames } from './upgrades.js';
+import { eventCountdown, pirateDistance, stormWarning } from './events.js';
+import { RADIATION_INNER, RADIATION_OUTER } from './hazard.js';
 
 const PANEL = 'rgba(6, 12, 30, 0.78)';
 const PANEL_EDGE = 'rgba(120, 160, 255, 0.35)';
@@ -15,10 +19,13 @@ const MUTED = 'rgba(170, 190, 230, 0.85)';
 export function drawHud(ctx, state, now) {
   drawTitleStrip(ctx, state);
   drawShipStatusPanel(ctx, state);
+  drawContractPanel(ctx, state);
+  if (state.dockedAt === 'station') drawShopPanel(ctx, state);
   drawScorePanel(ctx, state);
   drawDiscoveryLogPanel(ctx, state);
   drawMinimap(ctx, state);
   drawControlsHint(ctx, state);
+  drawEventStrip(ctx, state);
   drawBanner(ctx, state, now);
   drawToast(ctx, state, now);
   drawProximityPrompt(ctx, state);
@@ -26,6 +33,105 @@ export function drawHud(ctx, state, now) {
   if (state.mode === 'gameover') drawGameOverScreen(ctx, state, now);
   if (state.paused && state.mode === 'play') drawPausedOverlay(ctx, state);
   if (state.showHelp && state.mode === 'play') drawHelpOverlay(ctx, state);
+}
+
+// Active event strip: storm / pirate / distress countdown, always visible.
+function drawEventStrip(ctx, state) {
+  if (state.mode !== 'play' || !state.event) return;
+  let text = '';
+  if (state.event.kind === 'storm') {
+    const n = eventCountdown(state);
+    text = stormWarning(state)
+      ? `☀ 太阳风暴 ${n} 秒后抵达——找掩护`
+      : `☀ 太阳风暴中 · ${n} 秒 · 推进耗油 ×2 · 扫描仪失效`;
+  } else if (state.event.kind === 'pirate') {
+    const n = eventCountdown(state);
+    const d = pirateDistance(state);
+    text = `☠ 海盗追击 · ${n} 秒 · 距离 ${d ?? '?'} km · 撑过去或躲回港口`;
+  } else if (state.event.kind === 'distress' && state.beacon) {
+    const n = eventCountdown(state);
+    text = `🆘 求救信号 · 信标剩余 ${n} 天 · 靠近按 E 救援（+150 分）`;
+  }
+  if (!text) return;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 13px "Segoe UI", sans-serif';
+  ctx.fillStyle = state.event.kind === 'pirate' ? '#ff7a6b' : state.event.kind === 'storm' ? '#ffb347' : '#50e6c8';
+  ctx.fillText(text, WORLD.width / 2, WORLD.height - 56);
+  ctx.restore();
+}
+
+// Contract panel: active contract progress, or the station's offer.
+function drawContractPanel(ctx, state) {
+  const x = 16, y = 224, w = 250, h = 118;
+  ctx.save();
+  ctx.fillStyle = PANEL;
+  roundPanel(ctx, x, y, w, h, 10); ctx.fill();
+  ctx.strokeStyle = PANEL_EDGE; ctx.lineWidth = 1; ctx.stroke();
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 12px "Segoe UI", sans-serif';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText('曙光站合同', x + 12, y + 18);
+  ctx.font = '11px "Segoe UI", sans-serif';
+  ctx.fillStyle = MUTED;
+  ctx.fillText(`已完成 ${state.contracts.completed} 份 · 奖励 ${state.contracts.earned} 分`, x + 108, y + 18);
+  const active = state.contracts.active;
+  const offered = state.contracts.offered;
+  ctx.font = '12px "Segoe UI", sans-serif';
+  if (active) {
+    ctx.fillStyle = TEXT;
+    ctx.fillText(`★ ${active.title}`, x + 12, y + 42);
+    ctx.fillStyle = '#8ef2c8';
+    ctx.fillText(`进度 ${contractProgressText(state)} · 奖励 ${active.reward} 分`, x + 12, y + 62);
+    ctx.fillStyle = MUTED;
+    ctx.font = '11px "Segoe UI", sans-serif';
+    const detail = wrapLogText(ctx, active.detail, w - 24);
+    ctx.fillText(detail[0], x + 12, y + 82);
+    if (detail[1]) ctx.fillText(detail[1], x + 12, y + 98);
+  } else if (offered) {
+    ctx.fillStyle = TEXT;
+    ctx.fillText(`新合同：${offered.title}`, x + 12, y + 42);
+    ctx.fillStyle = '#8ef2c8';
+    ctx.fillText(`奖励 ${offered.reward} 分`, x + 12, y + 62);
+    ctx.fillStyle = MUTED;
+    ctx.font = '11px "Segoe UI", sans-serif';
+    ctx.fillText(state.dockedAt === 'station' ? '按 T 接受这份合同' : '回曙光站按 T 接受', x + 12, y + 82);
+  } else {
+    ctx.fillStyle = MUTED;
+    ctx.fillText('暂无合同——回曙光站看看。', x + 12, y + 42);
+  }
+  ctx.restore();
+}
+
+// Ship-upgrade shop, shown only while docked at Dawn Station.
+function drawShopPanel(ctx, state) {
+  const x = 16, y = 350, w = 250, h = 132;
+  ctx.save();
+  ctx.fillStyle = PANEL;
+  roundPanel(ctx, x, y, w, h, 10); ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 209, 102, 0.45)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 12px "Segoe UI", sans-serif';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText('船坞改装 · 按 1 / 2 / 3 购买', x + 12, y + 18);
+  let ly = y + 40;
+  ctx.font = '12px "Segoe UI", sans-serif';
+  for (const item of UPGRADES) {
+    const owned = state.upgrades[item.id];
+    const afford = state.score >= item.price;
+    ctx.fillStyle = owned ? '#8ef2c8' : afford ? TEXT : MUTED;
+    ctx.fillText(`[${item.key}] ${item.name}`, x + 12, ly);
+    ctx.textAlign = 'right';
+    ctx.fillText(owned ? '已安装 ✓' : `${item.price} 分`, x + w - 12, ly);
+    ctx.textAlign = 'left';
+    ly += 18;
+    ctx.font = '11px "Segoe UI", sans-serif';
+    ctx.fillStyle = MUTED;
+    ctx.fillText(item.desc, x + 12, ly);
+    ctx.font = '12px "Segoe UI", sans-serif';
+    ly += 22;
+  }
+  ctx.restore();
 }
 
 function roundPanel(ctx, x, y, w, h, r) {
@@ -66,7 +172,7 @@ function drawBar(ctx, x, y, w, h, ratio, fill, label, valueText) {
 }
 
 function drawShipStatusPanel(ctx, state) {
-  const x = 16, y = 56, w = 250, h = 124;
+  const x = 16, y = 56, w = 250, h = 160;
   ctx.save();
   ctx.fillStyle = PANEL;
   roundPanel(ctx, x, y, w, h, 10); ctx.fill();
@@ -77,7 +183,7 @@ function drawShipStatusPanel(ctx, state) {
   ctx.fillText('测绘者号 · 船况', x + 12, y + 18);
   const fuel = fuelPercent(state);
   const fuelColor = fuel > 0.5 ? '#37d67a' : fuel > 0.25 ? '#ffd166' : '#ff5a4a';
-  drawBar(ctx, x + 12, y + 38, w - 24, 12, fuel, fuelColor, '燃 料', `${Math.ceil(state.ship.fuel)} / 100`);
+  drawBar(ctx, x + 12, y + 38, w - 24, 12, fuel, fuelColor, '燃 料', `${Math.ceil(state.ship.fuel)} / ${state.ship.fuelMax}`);
   const hull = hullPercent(state);
   const hullColor = hull > 0.5 ? '#4fb3ff' : hull > 0.25 ? '#ffd166' : '#ff5a4a';
   drawBar(ctx, x + 12, y + 76, w - 24, 12, hull, hullColor, '船 体', `${Math.ceil(state.ship.hull)} / 100`);
@@ -86,9 +192,19 @@ function drawShipStatusPanel(ctx, state) {
   ctx.textAlign = 'left';
   const speed = Math.round(Math.hypot(state.ship.vx, state.ship.vy));
   ctx.fillText(`速度 ${speed} km/s · 飞行 ${Math.round(state.distanceFlown / 1000)}k km`, x + 12, y + 96);
-  if (state.dockedAt) {
+  const owned = ownedUpgradeNames(state);
+  ctx.fillStyle = owned.length > 0 ? '#8ef2c8' : MUTED;
+  ctx.fillText(`改装：${owned.length > 0 ? owned.join(' · ') : '无（回站按 1/2/3 购买）'}`, x + 12, y + 114);
+  if (state.upgrades.shield) {
+    ctx.fillStyle = state.shieldCharge > 0 ? '#50c8ff' : MUTED;
+    ctx.fillText(state.shieldCharge > 0 ? '护盾：已充能 ●' : '护盾：待充能（回站按 F 修复）', x + 12, y + 130);
+  }
+  if (state.inRadiation) {
+    ctx.fillStyle = '#dc82ff';
+    ctx.fillText('⚠ 辐射带：船体 -1.2/秒 · 收益 +50%', x + 12, y + 146);
+  } else if (state.dockedAt) {
     ctx.fillStyle = '#8ef2c8';
-    ctx.fillText(state.dockedAt === 'station' ? '● 已停靠曙光站（加油/修理中）' : '● 已停靠补给浮标（按 F 加油）', x + 12, y + 114);
+    ctx.fillText(state.dockedAt === 'station' ? '● 已停靠曙光站（加油/修理中）' : '● 已停靠补给浮标（按 F 加油）', x + 12, y + 146);
   }
   ctx.restore();
 }
@@ -186,10 +302,36 @@ function drawMinimap(ctx, state) {
   // Belt ring.
   ctx.beginPath(); ctx.arc(x + size / 2, y + size / 2, 2750 * scale, 0, Math.PI * 2);
   ctx.strokeStyle = 'rgba(180, 160, 140, 0.4)'; ctx.setLineDash([3, 4]); ctx.stroke(); ctx.setLineDash([]);
+  // Radiation belt ring (violet).
+  ctx.beginPath(); ctx.arc(x + size / 2, y + size / 2, (RADIATION_INNER + RADIATION_OUTER) / 2 * scale, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(220, 130, 255, 0.55)'; ctx.setLineDash([2, 3]); ctx.stroke(); ctx.setLineDash([]);
   for (const body of [...state.chart.planets, state.chart.anomaly]) {
     const p = toMap(body.x, body.y);
     ctx.fillStyle = body.scanned ? '#8ef2c8' : body.tier >= 3 ? '#ffd166' : '#9fc4ff';
     ctx.beginPath(); ctx.arc(p.x, p.y, body.tier >= 3 ? 4 : 3, 0, Math.PI * 2); ctx.fill();
+  }
+  // Contract target: gold ring on the minimap.
+  const contractBody = contractTargetBody(state);
+  if (contractBody) {
+    const p = toMap(contractBody.x, contractBody.y);
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 7, 0, Math.PI * 2); ctx.stroke();
+  }
+  // Distress beacon: cyan cross. Pirate: red triangle.
+  if (state.beacon) {
+    const p = toMap(state.beacon.x, state.beacon.y);
+    ctx.strokeStyle = '#50e6c8'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(p.x - 4, p.y); ctx.lineTo(p.x + 4, p.y);
+    ctx.moveTo(p.x, p.y - 4); ctx.lineTo(p.x, p.y + 4);
+    ctx.stroke();
+  }
+  if (state.pirate) {
+    const p = toMap(state.pirate.x, state.pirate.y);
+    ctx.fillStyle = '#ff5a4a';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - 5); ctx.lineTo(p.x + 4, p.y + 4); ctx.lineTo(p.x - 4, p.y + 4);
+    ctx.closePath(); ctx.fill();
   }
   for (const out of state.chart.outposts) {
     const p = toMap(out.x, out.y);
@@ -223,7 +365,7 @@ function drawControlsHint(ctx, state) {
   ctx.textAlign = 'center';
   ctx.font = '12px "Segoe UI", sans-serif';
   ctx.fillStyle = 'rgba(200, 215, 245, 0.85)';
-  const hint = 'WASD / 方向键 推进 · 鼠标点选目标设航线 · E 扫描 / 采集 · F 浮标加油 · R 返航结算 · P 暂停 · M 静音';
+  const hint = 'WASD / 方向键 推进 · 鼠标点选目标设航线 · E 扫描 / 采集 · T 接合同 · 1/2/3 买改装 · F 浮标加油 · R 返航结算 · P 暂停 · M 静音';
   ctx.fillText(hint, WORLD.width / 2, WORLD.height - 12);
   ctx.restore();
 }
@@ -263,7 +405,7 @@ function drawProximityPrompt(ctx, state) {
   const ship = state.ship;
   const station = state.chart.station;
   if (distanceBetween(ship.x, ship.y, station.x, station.y) < WORLD.dockRange) {
-    drawPromptLine(ctx, '已停靠曙光站 · 燃料与船体自动恢复 · 按 R 返航结算');
+    drawPromptLine(ctx, '已停靠曙光站 · 燃料与船体自动恢复 · 按 T 接合同 · 按 1/2/3 买改装 · 按 R 返航结算');
     return;
   }
   for (const out of state.chart.outposts) {
@@ -305,7 +447,7 @@ function drawSummaryScreen(ctx, state, now) {
   ctx.save();
   ctx.fillStyle = 'rgba(3, 5, 14, 0.72)';
   ctx.fillRect(0, 0, WORLD.width, WORLD.height);
-  const w = 640, h = 500, x = (WORLD.width - w) / 2, y = (WORLD.height - h) / 2;
+  const w = 640, h = 548, x = (WORLD.width - w) / 2, y = (WORLD.height - h) / 2;
   ctx.fillStyle = 'rgba(8, 16, 38, 0.96)';
   roundPanel(ctx, x, y, w, h, 16); ctx.fill();
   ctx.strokeStyle = '#8ef2c8'; ctx.lineWidth = 1.5; ctx.stroke();
@@ -325,6 +467,8 @@ function drawSummaryScreen(ctx, state, now) {
     ['发现地点', `${s.discoveries} 处`],
     ['扫描行星', `${s.planetsScanned} / ${s.planetsTotal}`],
     ['采集货物', `${s.cargoValue} 分已入库`],
+    ['完成合同', `${state.contracts.completed} 份 · 奖励 ${state.contracts.earned} 分`],
+    ['飞船改装', ownedUpgradeNames(state).join(' · ') || '无'],
     ['飞行距离', `${Math.round(s.distanceFlown / 1000)}k km`],
     ['航行天数', `${s.days} 天`],
     ['扫描次数', `${s.scansDone} 次`],
@@ -417,7 +561,7 @@ function drawPausedOverlay(ctx, state) {
 }
 
 function drawHelpOverlay(ctx, state) {
-  const w = 560, h = 330, x = (WORLD.width - w) / 2, y = (WORLD.height - h) / 2;
+  const w = 560, h = 428, x = (WORLD.width - w) / 2, y = (WORLD.height - h) / 2;
   ctx.save();
   ctx.fillStyle = 'rgba(6, 12, 30, 0.94)';
   roundPanel(ctx, x, y, w, h, 16); ctx.fill();
@@ -437,6 +581,10 @@ function drawHelpOverlay(ctx, state) {
     '回曙光站：免费加油、修船、结算货物',
     '补给浮标：120 分加满一次燃料',
     '越远的地方奖励越好，但要算好回程的油',
+    '合同：停靠曙光站按 T 接合同，送货/测绘/采集拿奖励',
+    '改装：停靠曙光站按 1 大油箱 300 分 / 2 扫描仪 250 分 / 3 护盾 400 分',
+    '辐射带：外环紫色环带内船体持续受损，但扫描收益 +50%',
+    '随机事件：太阳风暴（耗油翻倍、禁扫描）、求救信号（按 E 救援）、海盗伏击',
     '按 R：返航结算，按 P：暂停，按 M：静音',
   ];
   ctx.textAlign = 'left';
