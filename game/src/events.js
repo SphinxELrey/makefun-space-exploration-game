@@ -107,7 +107,7 @@ function updateStorm(state, event) {
       createdAt: state.time,
       until: state.time + STORM_ACTIVE_SECONDS,
     };
-    logWarning(state, '太阳风暴来了！推进耗油翻倍，扫描仪失效');
+    logWarning(state, '太阳风暴来了！耗油翻倍，扫描仪失效');
   }
   if (event.phase === 'active' && state.time >= event.until) {
     state.banner = {
