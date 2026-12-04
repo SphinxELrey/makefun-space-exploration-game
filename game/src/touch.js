@@ -3,6 +3,12 @@
 // （比如同时按住上和左斜飞）；手指滑出按钮、抬起、取消、窗口失焦
 // 都会立刻松键，绝不粘住。按钮只在第一次触摸（或 ?touch=1）后出现。
 
+// v7 情境按钮：停靠时才出现的大圆钮，点一下触发一次动作——
+// 停靠曙光站：下方出现「合同」（同 T 键，接下一份合同）和「商店」
+// （打开改装面板，再点下方三个购买钮，同 1 / 2 / 3 键）；靠近补给
+// 浮标：下方出现「加油」（同 F 键）。它们排在底部中央一排（y=560），
+// 停靠时飞船在屏中、左右两边是方向键与 E / R，互不遮挡。
+
 // 坐标按 1280×720 的画布空间写，命中检测时按实际显示尺寸换算。
 // 按钮特意做大：手机上画布按宽缩放约 0.3 倍，44 px 半径的键在屏上
 // 仍有约 27 px 直径，E / R 58 px 半径约 35 px 直径，防误触。
@@ -16,6 +22,42 @@ export const TOUCH_BUTTONS = [
   { id: 'scan', action: 'scan', x: 1092, y: 592, r: 58, label: 'E', sub: '扫描' },
   { id: 'return', action: 'return', x: 1216, y: 592, r: 58, label: 'R', sub: '返航' },
 ];
+
+// 情境按钮：when(state) 决定当下是否出现。购买价与 upgrades.js 的
+// UPGRADES 保持一致（大油箱 300 / 扫描仪 250 / 护盾 400，加油 120）。
+export const CONTEXT_BUTTONS = [
+  { id: 'contract', action: 'contract', x: 620, y: 560, r: 46, label: '合同', sub: '接任务',
+    when: (s) => s.mode === 'play' && s.dockedAt === 'station' && !!s.contracts.offered && !s.shopOpen },
+  { id: 'shop', action: 'shop', x: 740, y: 560, r: 46, label: '商店', sub: '改装',
+    when: (s) => s.mode === 'play' && s.dockedAt === 'station' && !s.shopOpen },
+  { id: 'buy-tank', action: 'buy', upgradeId: 'tank', x: 540, y: 560, r: 42, label: '大油箱', sub: '300 分',
+    when: (s) => s.mode === 'play' && s.dockedAt === 'station' && s.shopOpen },
+  { id: 'buy-scanner', action: 'buy', upgradeId: 'scanner', x: 660, y: 560, r: 42, label: '扫描仪', sub: '250 分',
+    when: (s) => s.mode === 'play' && s.dockedAt === 'station' && s.shopOpen },
+  { id: 'buy-shield', action: 'buy', upgradeId: 'shield', x: 780, y: 560, r: 42, label: '护盾', sub: '400 分',
+    when: (s) => s.mode === 'play' && s.dockedAt === 'station' && s.shopOpen },
+  { id: 'close-shop', action: 'shop', x: 900, y: 560, r: 42, label: '✕', sub: '关闭',
+    when: (s) => s.mode === 'play' && s.dockedAt === 'station' && s.shopOpen },
+  { id: 'refuel', action: 'refuel', x: 700, y: 560, r: 46, label: '加油', sub: '120 分',
+    when: (s) => s.mode === 'play' && s.dockedAt && s.dockedAt !== 'station' },
+];
+
+// 此刻可见的全部触屏按钮：常驻键 + 符合情境的情境钮。
+export function visibleTouchButtons(state) {
+  const list = [...TOUCH_BUTTONS];
+  if (state) {
+    for (const b of CONTEXT_BUTTONS) {
+      try {
+        if (b.when(state)) list.push(b);
+      } catch (err) { /* 状态不全时情境钮不出，不影响常驻键 */ }
+    }
+  }
+  return list;
+}
+
+function findTouchButton(id, state) {
+  return visibleTouchButtons(state).find((b) => b.id === id) || null;
+}
 
 let touchSeen = false;
 const pressed = new Set(); // 正被按住的按钮 id（画按下态用）
@@ -35,13 +77,14 @@ export function touchPressedIds() {
 }
 
 // 屏幕坐标换算到画布坐标后命中按钮；main.js 的点击选目标也要先过这里。
-export function hitTouchButton(canvas, clientX, clientY) {
+// 传 state 才能命中情境钮（不传时只按常驻键算）。
+export function hitTouchButton(canvas, clientX, clientY, state) {
   if (!touchActive()) return null;
   const rect = canvas.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return null;
   const x = ((clientX - rect.left) / rect.width) * 1280;
   const y = ((clientY - rect.top) / rect.height) * 720;
-  for (const b of TOUCH_BUTTONS) {
+  for (const b of visibleTouchButtons(state)) {
     const dx = x - b.x;
     const dy = y - b.y;
     if (dx * dx + dy * dy <= (b.r + 6) * (b.r + 6)) return b;
@@ -54,6 +97,10 @@ function pressButton(button, keys, actions) {
   if (button.key) keys.add(button.key);
   if (button.action === 'scan' && actions.scan) actions.scan();
   if (button.action === 'return' && actions.ret) actions.ret();
+  if (button.action === 'contract' && actions.contract) actions.contract();
+  if (button.action === 'shop' && actions.shop) actions.shop();
+  if (button.action === 'refuel' && actions.refuel) actions.refuel();
+  if (button.action === 'buy' && actions.buy) actions.buy(button.upgradeId);
 }
 
 function releaseButton(button, keys) {
@@ -70,11 +117,11 @@ export function clearTouchKeys(keys) {
   pointerMap.clear();
 }
 
-export function setupTouch(canvas, keys, actions) {
+export function setupTouch(canvas, keys, actions, state) {
   canvas.addEventListener('pointerdown', (event) => {
     if (event.pointerType !== 'touch') return;
     touchSeen = true;
-    const button = hitTouchButton(canvas, event.clientX, event.clientY);
+    const button = hitTouchButton(canvas, event.clientX, event.clientY, state);
     if (!button) return;
     event.preventDefault();
     try { canvas.setPointerCapture(event.pointerId); } catch (err) { /* 旧浏览器没有捕获也照常工作 */ }
@@ -85,9 +132,9 @@ export function setupTouch(canvas, keys, actions) {
   canvas.addEventListener('pointermove', (event) => {
     if (!pointerMap.has(event.pointerId)) return;
     const oldId = pointerMap.get(event.pointerId);
-    const button = hitTouchButton(canvas, event.clientX, event.clientY);
+    const button = hitTouchButton(canvas, event.clientX, event.clientY, state);
     if (button && button.id === oldId) return;
-    const old = TOUCH_BUTTONS.find((b) => b.id === oldId);
+    const old = findTouchButton(oldId, state);
     if (old) releaseButton(old, keys);
     if (button) {
       pointerMap.set(event.pointerId, button.id);
@@ -101,7 +148,7 @@ export function setupTouch(canvas, keys, actions) {
     const id = pointerMap.get(event.pointerId);
     if (!id) return;
     pointerMap.delete(event.pointerId);
-    const button = TOUCH_BUTTONS.find((b) => b.id === id);
+    const button = findTouchButton(id, state);
     if (button) releaseButton(button, keys);
   };
   canvas.addEventListener('pointerup', releasePointer);
@@ -120,10 +167,11 @@ export function setupTouch(canvas, keys, actions) {
 }
 
 // 触屏按钮画在 HUD 最上层：半透明圆钮，按下时亮起 + 加粗描边。
+// 情境钮和常驻键一起画，都是同一套按下态。
 export function drawTouchControls(ctx, state) {
   if (!touchActive() || state.mode !== 'play') return;
   ctx.save();
-  for (const b of TOUCH_BUTTONS) {
+  for (const b of visibleTouchButtons(state)) {
     const down = pressed.has(b.id);
     ctx.beginPath();
     ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
