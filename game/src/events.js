@@ -5,8 +5,9 @@
 
 import { distanceBetween } from './starmap.js';
 import { logWarning, logEvent, logInfo } from './log.js';
-import { endExpedition } from './ship.js';
+import { endExpedition, addShake } from './ship.js';
 import { tryBlockHit } from './upgrades.js';
+import { playStormSiren, playHitThud } from './audio.js';
 
 const EVENT_GAP_MIN = 4;
 const EVENT_GAP_MAX = 7;
@@ -50,6 +51,7 @@ function startRandomEvent(state) {
       until: state.time + STORM_WARN_SECONDS,
     };
     logWarning(state, '太阳风暴接近！找掩护或撑过去');
+    playStormSiren();
   } else if (kind === 'distress') {
     const angle = Math.random() * Math.PI * 2;
     const dist = 1400 + Math.random() * 1800;
@@ -193,6 +195,9 @@ function updatePirate(state, event, dt) {
       state.score -= stolen;
     }
     state.flashes.push({ until: state.time + 0.35, color: '255, 70, 60' });
+    // v4 海盗撞击：重震 + 闷响，船体受损红闪警告。
+    addShake(state, 9);
+    playHitThud(1);
     logWarning(state, `海盗撞上测绘者号！船体 -${PIRATE_HIT_DAMAGE}${stolen > 0 ? `，被抢走 ${stolen} 分货物` : ''}（剩余 ${Math.round(state.ship.hull)}）`);
     if (state.ship.hull <= 0) {
       state.pirate = null;
