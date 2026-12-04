@@ -94,7 +94,8 @@ function setupCoverScene(state) {
 }
 
 function setupCruiseScene(state) {
-  // Mid-flight: thrust flame, drift trail, a scan ring answering on a planet.
+  // Mid-flight, v3: a pirate is chasing, a delivery contract is active, and
+  // the ship already carries the scanner + shield upgrades.
   state.mode = 'play';
   state.day = 11;
   state.score = 2310;
@@ -106,13 +107,28 @@ function setupCruiseScene(state) {
   state.distanceFlown = 118000;
   state.ship.fuel = 54;
   state.ship.hull = 88;
+  state.upgrades = { tank: false, scanner: true, shield: true };
+  state.shieldCharge = 1;
+  state.contracts.active = {
+    kind: 'delivery',
+    title: '运送补给 → 霜镜',
+    detail: '把补给箱送到霜镜（冰原星），靠近后按 E 交货',
+    targetId: 'p5',
+    targetName: '霜镜',
+    need: 1,
+    done: 0,
+    reward: 330,
+  };
+  state.contracts.offered = null;
+  const lava = findBodyById(state.chart, 'p4');
+  state.pirate = { x: lava.x - 170, y: lava.y - 30, vx: 210, vy: 90, hitAt: -10 };
+  state.event = { kind: 'pirate', phase: 'active', startedAt: SHOT_TIME - 6, until: SHOT_TIME + 6 };
   markScanned(state, 'p0', true);
   markScanned(state, 'p1', true);
   markScanned(state, 'p2', true);
   markScanned(state, 'p3', true);
   markScanned(state, 'p4', true);
   markScanned(state, 'p5', false);
-  const lava = findBodyById(state.chart, 'p4');
   placeShip(state, lava.x - 260, lava.y - 140, 0.45, 190, 110, true);
   placeTrail(state, lava.x - 620, lava.y - 330, lava.x - 260, lava.y - 140, 40);
   state.camera.x = lava.x - 120;
@@ -124,15 +140,21 @@ function setupCruiseScene(state) {
     [7, 'resource', '采集 环带冰矿 · +260 分待结算'],
     [8, 'warning', '撞上小行星！船体 -9（剩余 88）'],
     [9, 'discovery', '发现 熔炉（火山星） · +160 分'],
-    [10, 'resource', '采集 熔岩铱矿 · +320 分待结算'],
-    [11, 'info', '正在扫描熔炉，燃料 54——回程要留油'],
+    [10, 'event', '接下合同：运送补给 → 霜镜（奖励 330 分）'],
+    [11, 'warning', '海盗船从陨石后杀出，正在追击测绘者号！'],
   ]);
-  state.banner = null;
+  state.banner = {
+    text: '☠ 海盗伏击！',
+    sub: '海盗船正在追击，撑过 12 秒或躲回曙光站——被撞会丢货损船体',
+    createdAt: SHOT_TIME - 1.2,
+    until: SHOT_TIME + 3.4,
+  };
   state.toast = null;
 }
 
 function setupDiscoveryScene(state) {
-  // Deep space climax: the ancient ruins, a big scan ring, fuel nearly gone.
+  // Deep space climax, v3: solar storm overhead, inside the radiation belt,
+  // a survey contract half done, big tank fitted.
   state.mode = 'play';
   state.day = 19;
   state.score = 4860;
@@ -143,7 +165,24 @@ function setupDiscoveryScene(state) {
   state.scansDone = 9;
   state.distanceFlown = 296000;
   state.ship.fuel = 18;
+  state.ship.fuelMax = 150;
   state.ship.hull = 62;
+  state.upgrades = { tank: true, scanner: false, shield: false };
+  state.shieldCharge = 0;
+  state.inRadiation = true;
+  state.event = { kind: 'storm', phase: 'active', startedAt: SHOT_TIME - 4, warnUntil: SHOT_TIME - 4, until: SHOT_TIME + 6 };
+  state.contracts.active = {
+    kind: 'survey',
+    title: '测绘任务：先民方碑 与 幽光',
+    detail: '扫描 先民方碑 和 幽光（各按一次 E）',
+    targetIds: ['p8', 'p9'],
+    targetNames: ['先民方碑', '幽光'],
+    need: 2,
+    done: 1,
+    reward: 380,
+    scannedIds: ['p8'],
+  };
+  state.contracts.offered = null;
   for (const id of ['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']) markScanned(state, id, true);
   markScanned(state, 'p8', false);
   const ruins = findBodyById(state.chart, 'p8');
@@ -163,9 +202,9 @@ function setupDiscoveryScene(state) {
     [14, 'discovery', '发现 蜂巢（蜂窝岩星） · +160 分'],
     [15, 'warning', '小行星带穿行，船体受损（剩余 62）'],
     [17, 'discovery', '发现 晶簇（晶体星） · +220 分'],
-    [18, 'resource', '采集 谐振水晶 · +620 分待结算'],
+    [18, 'event', '进入辐射带！船体持续受损，扫描收益 +50%'],
     [19, 'discovery', '发现 先民方碑（古代遗迹） · +310 分'],
-    [19, 'event', '先民方碑上刻着星图——比我们的星图更完整。'],
+    [19, 'warning', '太阳风暴来了！推进耗油翻倍，扫描仪失效'],
   ]);
   state.toast = { text: '燃料 18！回程先去远疆补给浮标，否则漂流求救', until: SHOT_TIME + 10 };
 }
@@ -183,6 +222,10 @@ function setupSummaryScene(state) {
   state.distanceFlown = 412000;
   state.ship.fuel = 64;
   state.ship.hull = 71;
+  state.upgrades = { tank: true, scanner: true, shield: true };
+  state.shieldCharge = 1;
+  state.contracts.completed = 3;
+  state.contracts.earned = 1090;
   for (const id of ['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9']) markScanned(state, id, true);
   markScanned(state, 'p10', false);
   placeShip(state, 150, 60, -Math.PI / 2, 0, 0, false);
@@ -208,6 +251,7 @@ function setupSummaryScene(state) {
     [21, 'resource', '采集 荧光菌丝 · +700 分待结算'],
     [22, 'discovery', '发现 幽灵信号（未知信号源） · +280 分'],
     [23, 'event', '信号在重复一段素数序列——有人在等回答。'],
+    [23, 'score', '合同完成：采集 荧光菌丝 回站 · +410 分'],
     [24, 'score', '返航结算：货物 1450 分已入库'],
   ]);
   state.banner = null;
