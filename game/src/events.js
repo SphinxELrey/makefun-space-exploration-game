@@ -193,6 +193,7 @@ function updatePirate(state, event, dt) {
     } else if (state.score >= PIRATE_STEAL_SCORE) {
       stolen = PIRATE_STEAL_SCORE;
       state.score -= stolen;
+      state.scoreParts.spent += stolen; // v5 结算明细：被海盗抢走的分
     }
     state.flashes.push({ until: state.time + 0.35, color: '255, 70, 60' });
     // v4 海盗撞击：重震 + 闷响，船体受损红闪警告。
@@ -213,6 +214,7 @@ export function tryRescueBeacon(state) {
   const d = distanceBetween(state.ship.x, state.ship.y, state.beacon.x, state.beacon.y);
   if (d > BEACON_RANGE) return false;
   state.score += BEACON_RESCUE_SCORE;
+  state.scoreParts.rescue += BEACON_RESCUE_SCORE; // v5 结算明细：救援奖励分
   state.ship.fuel = Math.min(state.ship.fuelMax, state.ship.fuel + BEACON_RESCUE_FUEL);
   logEvent(state, `救起抛锚货船的船员：+${BEACON_RESCUE_SCORE} 分，获赠 ${BEACON_RESCUE_FUEL} 燃料`);
   state.banner = {
